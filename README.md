@@ -124,7 +124,14 @@ The code is a single translation unit; includes are relative to `src/`.
 | `third_party/qrcodegen/` | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, MIT |
 | `third_party/pdf417/` | symbol table of [pdf417-py](https://github.com/ihabunek/pdf417-py), MIT |
 
-To publish a release, change the number in `VERSION`. When that commit is on `main` and the tests pass, GitHub Actions creates the release with both files.
+To publish a release, tag a commit on `main`. GitHub Actions takes the version from the tag, tests, builds and creates the release with both files:
+
+```sh
+git push origin main
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+`VERSION` only names the files of local builds.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 

@@ -11,6 +11,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - if: github.ref_type == 'tag'
+        shell: bash
+        run: echo "${GITHUB_REF_NAME#v}" > VERSION
       - if: runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev xvfb xauth dbus-x11 xdotool imagemagick netcat-openbsd fonts-dejavu-core adwaita-icon-theme
       - run: make virtual-bill build/print-test
@@ -29,6 +32,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - if: github.ref_type == 'tag'
+        shell: bash
+        run: echo "${GITHUB_REF_NAME#v}" > VERSION
       - run: .\build.bat test
         shell: cmd
       - run: if not exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" choco install innosetup -y --no-progress
@@ -58,9 +64,9 @@ jobs:
           path: |
             virtual-bill.exe
             dist/setup-*.exe
-  # A new number in VERSION becomes a release once it is on main.
+  # Pushing a tag like v1.2.0 publishes that version.
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -72,30 +78,24 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - id: version
-        run: |
-          tag="v$(cat VERSION)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -qxF "$tag"; then
-            echo "$tag is already released"
-          else
-            echo "new=true" >> "$GITHUB_OUTPUT"
-          fi
+        with:
+          fetch-depth: 0
+      - run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tags must look like v1.2.0"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Push the commit to main first"; exit 1; }
+          echo "${GITHUB_REF_NAME#v}" > VERSION
       # Debian 12, so that the binary also starts on older distributions
-      - if: steps.version.outputs.new
-        run: |
+      - run: |
           docker run --rm -v "$PWD:/src" -w /src debian:12 sh -ec '
             apt-get update -q
             apt-get install -yq --no-install-recommends gcc libc6-dev make pkg-config libgtk-3-dev fonts-dejavu-core
             make test
             make dist'
-      - if: steps.version.outputs.new
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
+      - run: |
+          TAG=$GITHUB_REF_NAME
           gh run download "$GITHUB_RUN_ID" -n windows -D windows
           cat > notes.md <<END
           - **Windows 10 and 11:** \`setup-${TAG#v}.exe\`
           - **Linux x86_64 (Debian 12, Ubuntu 22.10 or newer, GTK 3):** unpack \`virtual-bill-${TAG#v}-linux-x86_64.tar.gz\` and run \`./virtual-bill\`
           END
-          gh release create "$TAG" windows/dist/setup-*.exe dist/*.tar.gz --target "$GITHUB_SHA" --title "Virtual Bill Printer ${TAG#v}" --notes-file notes.md --generate-notes
+          gh release create "$TAG" windows/dist/setup-*.exe dist/*.tar.gz --verify-tag --title "Virtual Bill Printer ${TAG#v}" --notes-file notes.md --generate-notes
