@@ -24,6 +24,8 @@ TEXT_LINE(MenuSettings, L"Printer settings…")
 TEXT_LINE(MenuDelete, L"Delete this printer…")
 TEXT_LINE(MenuSave, L"Save bills as images")
 TEXT_LINE(MenuAutoSave, L"Save every bill automatically")
+TEXT_LINE(MenuFolder, L"Folder for saved bills…")
+TEXT_LINE(FolderTitle, L"Folder for saved bills")
 TEXT_LINE(MenuOnTop, L"Always on top")
 
 // Printer settings, & marks the Alt key

@@ -72,7 +72,8 @@ static BOOL OpenSettings(const char *path); // NULL = the user's settings file
 static void ReadSetting(const WCHAR *section, const WCHAR *key, const WCHAR *fallback, WCHAR *out, int chars);
 static BOOL WriteSetting(const WCHAR *section, const WCHAR *key, const WCHAR *value); // key NULL deletes the section
 static FILE *OpenDataFile(const char *name, int slot, const char *mode); // next to the settings
-static FILE *CreatePicture(const WCHAR *folder, const WCHAR *file);     // in <Pictures>/Virtual Bill/<folder>
+static FILE *CreatePicture(const WCHAR *folder, const WCHAR *file);     // in <saved bills>/<folder>
 static void ShowPictures(const WCHAR *folder);
+#define PATH_CHARS 260 // of the folder for saved bills, [app] folder. Empty: <Pictures>/Virtual Bill
 static void LockSettings(void); // across processes
 static void UnlockSettings(void);

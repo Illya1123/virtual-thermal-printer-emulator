@@ -23,6 +23,8 @@ TEXT_LINE(MenuSettings, L"Cài đặt máy in…")
 TEXT_LINE(MenuDelete, L"Xóa máy in này…")
 TEXT_LINE(MenuSave, L"Lưu bill thành ảnh")
 TEXT_LINE(MenuAutoSave, L"Tự động lưu mọi bill")
+TEXT_LINE(MenuFolder, L"Thư mục lưu bill…")
+TEXT_LINE(FolderTitle, L"Chọn thư mục lưu bill")
 TEXT_LINE(MenuOnTop, L"Ghim trên màn hình")
 
 // Printer settings, & marks the Alt key

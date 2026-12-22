@@ -135,6 +135,25 @@ static void TestLanguages(void) { // needs open settings
     assert(LoadLanguage() && !wcscmp(T(Cancel), L"Cancel"));
 }
 
+static void TestFolder(void) { // needs open settings
+    WCHAR here[PATH_CHARS];
+#ifdef _WIN32
+    GetFullPathNameW(L"build\\saved", PATH_CHARS, here, NULL);
+#else
+    char *path = g_canonicalize_filename("build/saved", NULL);
+    FromUtf8(path, here, PATH_CHARS);
+    g_free(path);
+#endif
+    wcscpy(g_profile.name, L"Shop");
+    WriteSetting(L"app", L"folder", here);
+    TrimBills(0);
+    PRINT("A\n");
+    assert(SaveBills() && g_bills->saved);
+    FILE *f = CreatePicture(L"Shop", L"probe");
+    assert(f && !fclose(f) && !remove("build/saved/Shop/probe"));
+    WriteSetting(L"app", L"folder", L"");
+}
+
 static BOOL Refused(void) {
     char c;
     SOCKET s = ConnectPrinter();
@@ -400,6 +419,7 @@ int main(int argc, char **argv) {
     TestLogos();
     TestLabels();
     TestPng();
+    TestFolder();
     TestAllow();
     TestUsb();
     srand(1); // garbage must not crash it

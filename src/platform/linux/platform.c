@@ -161,7 +161,12 @@ static FILE *OpenDataFile(const char *name, int slot, const char *mode) {
 static char *PicturePath(const WCHAR *folder) {
     const char *pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
     char *utf8 = ToUtf8(folder), *home = g_build_filename(g_get_home_dir(), "Pictures", NULL);
-    char *dir = g_build_filename(pictures ? pictures : home, "Virtual Bill", utf8, NULL);
+    WCHAR base[PATH_CHARS];
+    ReadSetting(L"app", L"folder", L"", base, PATH_CHARS);
+    char *chosen = ToUtf8(base);
+    char *dir = base[0] ? g_build_filename(chosen, utf8, NULL)
+                        : g_build_filename(pictures ? pictures : home, "Virtual Bill", utf8, NULL);
+    g_free(chosen);
     g_mkdir_with_parents(dir, 0755);
     g_free(home); g_free(utf8);
     return dir;

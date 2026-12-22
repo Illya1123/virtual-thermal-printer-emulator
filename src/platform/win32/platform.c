@@ -117,10 +117,15 @@ static FILE *OpenDataFile(const char *name, int slot, const char *mode) {
 }
 
 static BOOL PicturePath(const WCHAR *folder, WCHAR out[MAX_PATH]) {
-    WCHAR *pictures;
-    if (FAILED(SHGetKnownFolderPath(&FOLDERID_Pictures, 0, NULL, &pictures))) return FALSE;
-    int n = swprintf(out, MAX_PATH, L"%ls\\Virtual Bill\\%ls", pictures, folder);
-    CoTaskMemFree(pictures);
+    WCHAR *pictures, base[PATH_CHARS];
+    int n;
+    ReadSetting(L"app", L"folder", L"", base, PATH_CHARS);
+    if (base[0]) n = swprintf(out, MAX_PATH, L"%ls\\%ls", base, folder);
+    else if (FAILED(SHGetKnownFolderPath(&FOLDERID_Pictures, 0, NULL, &pictures))) return FALSE;
+    else {
+        n = swprintf(out, MAX_PATH, L"%ls\\Virtual Bill\\%ls", pictures, folder);
+        CoTaskMemFree(pictures);
+    }
     if (n < 0) return FALSE;
     int e = SHCreateDirectoryExW(NULL, out, NULL);
     return e == ERROR_SUCCESS || e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS;

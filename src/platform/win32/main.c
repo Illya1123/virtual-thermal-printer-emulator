@@ -3,6 +3,7 @@
 #include "core/app.c"
 #include "res/resource.h"
 #include <commctrl.h>
+#include <shobjidl.h>
 #include <windowsx.h>
 
 enum { ID_CLEAR = 1, ID_MENU };
@@ -43,6 +44,27 @@ static BOOL OpenProfile(int slot) {
 
 static BOOL Confirm(const WCHAR *question) {
     return MessageBoxW(g_window, question, g_profile.name, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+static BOOL PickFolder(const WCHAR *title, WCHAR out[PATH_CHARS]) {
+    IFileOpenDialog *d;
+    IShellItem *item;
+    WCHAR *path;
+    BOOL ok = FALSE;
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (SUCCEEDED(CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileOpenDialog, (void **)&d))) {
+        d->lpVtbl->SetOptions(d, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        d->lpVtbl->SetTitle(d, title);
+        if (SUCCEEDED(d->lpVtbl->Show(d, g_window)) && SUCCEEDED(d->lpVtbl->GetResult(d, &item))) {
+            if (SUCCEEDED(item->lpVtbl->GetDisplayName(item, SIGDN_FILESYSPATH, &path))) {
+                if ((ok = wcslen(path) < PATH_CHARS)) wcscpy(out, path);
+                CoTaskMemFree(path);
+            }
+            item->lpVtbl->Release(item);
+        }
+        d->lpVtbl->Release(d);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    return ok;
 }
 static void ShowError(const WCHAR *message) { MessageBoxW(g_window, message, g_profile.name, MB_ICONERROR); }
 static void CloseApp(void) { DestroyWindow(g_window); }
@@ -133,6 +155,7 @@ static void ShowMenu(void) {
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING, CMD_SAVE, T(MenuSave));
     AppendMenuW(menu, MF_STRING | (g_autoSave ? MF_CHECKED : 0), CMD_AUTOSAVE, T(MenuAutoSave));
+    AppendMenuW(menu, MF_STRING, CMD_FOLDER, T(MenuFolder));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING | (g_onTop ? MF_CHECKED : 0), CMD_ONTOP, T(MenuOnTop));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);

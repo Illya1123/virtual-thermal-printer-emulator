@@ -50,6 +50,16 @@ static int RunMessage(GtkMessageType type, GtkButtonsType buttons, const WCHAR *
 static BOOL Confirm(const WCHAR *question) {
     return RunMessage(GTK_MESSAGE_WARNING, GTK_BUTTONS_YES_NO, question) == GTK_RESPONSE_YES;
 }
+static BOOL PickFolder(const WCHAR *title, WCHAR out[PATH_CHARS]) {
+    char *utf8 = ToUtf8(title), *path = NULL;
+    GtkFileChooserNative *d = gtk_file_chooser_native_new(utf8, GTK_WINDOW(g_window), GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, NULL, NULL);
+    if (gtk_native_dialog_run(GTK_NATIVE_DIALOG(d)) == GTK_RESPONSE_ACCEPT) path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(d));
+    BOOL ok = path && g_utf8_validate(path, -1, NULL) && g_utf8_strlen(path, -1) < PATH_CHARS;
+    if (ok) FromUtf8(path, out, PATH_CHARS);
+    g_object_unref(d);
+    g_free(path); g_free(utf8);
+    return ok;
+}
 static void ShowError(const WCHAR *message) { RunMessage(GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, message); }
 static void CloseApp(void) { gtk_widget_destroy(g_window); }
 static void ApplyOnTop(void) { gtk_window_set_keep_above(GTK_WINDOW(g_window), g_onTop); } // Wayland ignores it
@@ -182,6 +192,7 @@ static void ShowMenu(void) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     AddMenuItem(menu, T(MenuSave), CMD_SAVE);
     AddCheckItem(menu, T(MenuAutoSave), g_autoSave, CMD_AUTOSAVE);
+    AddMenuItem(menu, T(MenuFolder), CMD_FOLDER);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     AddCheckItem(menu, T(MenuOnTop), g_onTop, CMD_ONTOP);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());

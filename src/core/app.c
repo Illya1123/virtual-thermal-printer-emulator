@@ -1,7 +1,7 @@
 // Everything the window does that is not tied to one operating system.
 #include "core/modules.h"
 
-enum { CMD_CLONE = 900, CMD_EDIT, CMD_DELETE, CMD_SAVE, CMD_AUTOSAVE, CMD_ONTOP, CMD_LANGUAGE = 950, CMD_OPEN = 1000 }; // CMD_OPEN + slot
+enum { CMD_CLONE = 900, CMD_EDIT, CMD_DELETE, CMD_SAVE, CMD_AUTOSAVE, CMD_ONTOP, CMD_FOLDER, CMD_LANGUAGE = 950, CMD_OPEN = 1000 }; // CMD_OPEN + slot
 
 static BOOL g_autoSave, g_autoSaveFailed, g_onTop;
 
@@ -21,6 +21,7 @@ static void LoadOnTop(void) { // each printer remembers its own
 static BOOL IsProfileOpen(int slot);
 static BOOL OpenProfile(int slot);          // start it, or bring its window to the front
 static BOOL EditProfile(Profile *profile);  // name and port dialog, saves on OK
+static BOOL PickFolder(const WCHAR *title, WCHAR out[PATH_CHARS]);
 static BOOL Confirm(const WCHAR *question);
 static void ShowError(const WCHAR *message);
 static void CloseApp(void);
@@ -141,6 +142,13 @@ static void RunCommand(int cmd) {
         g_autoSaveFailed = FALSE;
         LoadAutoSave();
         AutoSave();
+    } else if (cmd == CMD_FOLDER) {
+        WCHAR folder[PATH_CHARS];
+        if (PickFolder(T(FolderTitle), folder)) {
+            if (!WriteSetting(L"app", L"folder", folder)) ShowError(T(SettingsNotSaved));
+            g_autoSaveFailed = FALSE; // the new place may work
+            LoadAutoSave();
+        }
     } else if (cmd == CMD_ONTOP) {
         WCHAR section[12];
         g_onTop = !g_onTop;
