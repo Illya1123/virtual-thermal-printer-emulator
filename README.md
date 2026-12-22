@@ -1,45 +1,78 @@
 # Virtual Bill Printer
 
-A virtual 80mm receipt printer for Windows. It listens on TCP port 9100 like a real network printer and shows each bill on screen, so you can check receipts without using paper.
+A virtual receipt and label printer for Windows and Linux. It listens on TCP port 9100 like a real network printer and shows each bill on screen, so you can check receipts without using paper.
 
-Written in plain C and Win32. One small `virtual-bill.exe`, nothing to install.
+Written in plain C, with Win32 on Windows and GTK 3 on Linux.
 
 <p align="center"><img src="docs/images/printing.gif" width="360" alt="A bill rising out of the virtual printer while it prints"></p>
 
 ## Features
 
 - Works with any ESC/POS driver through a Standard TCP/IP port. Tested with output from the CPP-3100, CPP-3000 and TP805L drivers.
-- Text, images, barcodes, QR codes, paper cut and printer status replies.
+- 80mm and 58mm receipts (ESC/POS), and labels (TSPL).
+- Text, images, stored logos, paper cut and printer status replies. Vietnamese text in Unicode, Windows-1258 and TCVN3.
+- Barcodes: CODE128, CODE39, CODE93, EAN, UPC-A, UPC-E, ITF, CODABAR, QR and PDF417.
+- Bills can be saved as PNG images.
 - Paper rises out of the printer while a bill is printing.
-- Several printers at once, each with its own name and port.
-- English and Vietnamese UI.
+- Several printers at once, each with its own name, port and paper.
+- A window can stay on top of other apps.
+- English and Vietnamese UI, switched in the **⋮** menu without a restart.
 
 ## Getting started
 
-1. Build with `build.bat` (see [Development](#development)) and run `virtual-bill.exe`. The IP address and port are shown at the top.
-2. In Windows, open *Printer properties → Ports → Add Port → Standard TCP/IP Port → New Port*.
+### Windows
+
+1. Run `setup-<version>.exe`, or build `virtual-bill.exe` yourself (see [Development](#development)). The setup can also open the Windows Firewall for other computers on the LAN. The IP address and port are shown at the top of the app.
+2. Open *Printer properties → Ports → Add Port → Standard TCP/IP Port → New Port*.
    - IP: `127.0.0.1` when printing from the same computer, otherwise the address shown in the app.
    - If Windows asks for a device type, choose *Generic Network Card*.
    - Under *Configure Port*, choose **Raw**, enter the port shown in the app (**9100** by default) and turn off *SNMP Status Enabled*.
-3. To print from other computers on the LAN, allow the app through the firewall. In PowerShell as administrator:
+3. Print. The bill comes out of the printer at the bottom of the window. The light blinks while printing and turns red if the port cannot be opened.
 
-   ```powershell
-   New-NetFirewallRule -DisplayName "Virtual Bill" -Direction Inbound -Protocol TCP -Program "C:\path\to\virtual-bill.exe" -RemoteAddress LocalSubnet -Action Allow -Profile Any
-   ```
+Without the setup, allow the app through the firewall in PowerShell as administrator:
 
-4. Print. The bill comes out of the printer at the bottom of the window. The light blinks while printing and turns red if the port cannot be opened.
+```powershell
+New-NetFirewallRule -DisplayName "Virtual Bill" -Direction Inbound -Protocol TCP -Program "C:\path\to\virtual-bill.exe" -RemoteAddress LocalSubnet -Action Allow -Profile Any
+```
+
+### Linux
+
+```sh
+sudo apt install gcc make pkg-config libgtk-3-dev   # Debian, Ubuntu
+make && sudo make install
+virtual-bill
+```
+
+Point your app at port 9100 of this computer, or add a raw CUPS printer:
+
+```sh
+sudo lpadmin -p VirtualBill -E -v socket://127.0.0.1:9100 -m raw
+```
 
 ## Several printers
 
 <img src="docs/images/printers.png" width="720" alt="Two printers side by side: the front desk on port 9100 and the kitchen on port 9101">
 
-Use the **⋮** menu to clone a printer, change its name and port, delete it, or open another one. Names and ports must be unique. Every printer runs in its own window.
+Use the **⋮** menu to clone a printer, change its name, port and paper, delete it, or open another one. Names and ports must be unique. Every printer runs in its own window.
 
 | Menu | Clone |
 |---|---|
-| <img src="docs/images/menu.png" alt="Printer menu"> | <img src="docs/images/clone.png" alt="Clone dialog with name and port"> |
+| <img src="docs/images/menu.png" alt="Printer menu"> | <img src="docs/images/clone.png" alt="Clone dialog with name, port and paper"> |
 
-`virtual-bill.exe` opens all saved printers, `virtual-bill.exe 2` opens only number 2. Settings are stored in `%LOCALAPPDATA%\VirtualBill\profiles.ini`. After changing a port, change it in the Windows printer port too.
+`virtual-bill` opens all saved printers, `virtual-bill 2` opens only number 2. Settings are stored in `%LOCALAPPDATA%\VirtualBill` on Windows and `~/.config/virtual-bill` on Linux. After changing a port, change it in the Windows printer port too.
+
+**Always on top** keeps a printer above other windows. Each printer remembers it. Wayland does not let apps do this, use the window menu of your desktop there.
+
+## Paper
+
+<img src="docs/images/paper.png" width="720" alt="A 58mm kitchen bill next to a label printer">
+
+Choose the paper under **⋮ → Printer settings**. It applies from the next print job.
+
+- **80mm** and **58mm receipts** understand ESC/POS.
+- **Labels** understand TSPL, 203 dpi, up to 108mm wide. Labels that are sent as an image by a Windows driver use the `BITMAP` command.
+
+For TCVN3 text, select code page 30 (`ESC t 30`), or 31 for the capital letter font. Uploaded logos are kept after a restart, like in a real printer.
 
 ## Reading bills
 
@@ -49,33 +82,39 @@ The newest bill is next to the printer, older ones are above it. Scroll with the
 
 A bill ends when the paper is cut or the connection closes. The last 100 bills are kept in memory and are lost when the window closes.
 
+To keep them, use **⋮ → Save bills as images**, or turn on **Save every bill automatically** for all printers. The PNG files go to `Pictures/Virtual Bill/<printer name>`.
+
 ## Not supported yet
 
-58mm paper, saving bills to a file, TCVN3 text, label printers (TSPL), PDF417, and the UPC-E, CODABAR and CODE93 barcodes. Logos stored inside a real printer are shown as a text placeholder.
+ZPL and EPL labels, downloaded fonts, and in TSPL compressed bitmaps, stored files (`PUTBMP`, `DOWNLOAD`) and `DIRECTION`.
 
 ## Development
 
-Requires MinGW-w64 gcc: `winget install BrechtSanders.WinLibs.POSIX.UCRT`.
+Windows needs MinGW-w64 gcc (`winget install BrechtSanders.WinLibs.POSIX.UCRT`), and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer. Linux needs the packages above.
 
-| Command | |
-|---|---|
-| `build.bat` | builds `virtual-bill.exe` |
-| `build.bat test` | builds and runs the tests |
-| `build\print-test.exe job.prn outdir` | renders a captured print job to `.bmp` |
+| Windows | Linux | |
+|---|---|---|
+| `build.bat` | `make` | builds the app |
+| `build.bat test` | `make test` | builds and runs the tests |
+| `build.bat setup` | | builds `dist\setup-<version>.exe`, the version is in `VERSION` |
+| `build\print-test.exe job.prn outdir 80` | `build/print-test job.prn outdir 80` | renders a captured print job to `.png`; paper `80`, `58` or `1` for labels |
 
 The code is a single translation unit; includes are relative to `src/`.
 
 | Path in `src/` | |
 |---|---|
-| `core/` | startup, saved printers, window, drawing |
+| `core/` | commands, saved printers, drawing, saved bills |
+| `platform/` | window, menu and system calls of each OS |
+| `language/` | UI text, one file per language |
 | `network/` | TCP server and byte stream |
-| `printer/` | ESC/POS commands (`escpos.c`), text, images, barcodes, paper |
+| `printer/` | ESC/POS (`escpos.c`), TSPL (`tspl.c`), text, images, logos, barcodes, paper |
 | `res/` | dialog and manifest |
 | `tests/` | tests |
 | `third_party/qrcodegen/` | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, MIT |
+| `third_party/pdf417/` | symbol table of [pdf417-py](https://github.com/ihabunek/pdf417-py), MIT |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md). You may use, change and share this project for any noncommercial purpose. Commercial use needs permission from the author. The QR code library keeps its own MIT license.
+[PolyForm Noncommercial 1.0.0](LICENSE.md). You may use, change and share this project for any noncommercial purpose. Commercial use needs permission from the author. The libraries in `third_party/` keep their own MIT licenses.
