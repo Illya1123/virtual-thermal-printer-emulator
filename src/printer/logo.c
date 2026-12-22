@@ -101,7 +101,7 @@ static void PrintLogo(Printer *prn, int key, int scaleX, int scaleY) {
         if (logo->key == key && (copy = NewLogo(key, logo->stride, logo->rows)))
             memcpy(copy->bits, logo->bits, (size_t)logo->stride * logo->rows);
     LeaveCriticalSection(&g_billLock);
-    if (!copy) { PrintNote(prn, T(L"[Logo not uploaded to this printer]", L"[Logo chưa nạp vào máy in này]")); return; }
+    if (!copy) { PrintNote(prn, T(LogoMissing)); return; }
     FlushPending(prn);
     for (int y = 0; y < copy->rows; y++) PrintRasterRow(prn, copy->bits + y * copy->stride, copy->stride, scaleX, scaleY);
     free(copy);

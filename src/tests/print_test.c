@@ -115,6 +115,26 @@ static void TestPng(void) {
     assert(!wcscmp(name, L".._a_b"));
 }
 
+static void TestLanguages(void) { // needs open settings
+    for (int l = 0; l < LANGUAGE_COUNT; l++)
+        for (int id = 0; id < TEXT_COUNT; id++) {
+            const WCHAR *a = g_languages[0].text[id], *b = g_languages[l].text[id];
+            assert(b);
+            for (;;) { // same % arguments in the same order
+                a = wcschr(a, L'%'); b = wcschr(b, L'%');
+                assert(!a == !b);
+                if (!a) break;
+                size_t n = wcscspn(a, L"ds") + 1;
+                assert(!wcsncmp(a, b, n));
+                a += n; b += n;
+            }
+        }
+    WriteSetting(L"app", L"language", L"vi");
+    assert(LoadLanguage() && !LoadLanguage() && !wcscmp(T(Cancel), L"Hủy"));
+    WriteSetting(L"app", L"language", L"xx");
+    assert(LoadLanguage() && !wcscmp(T(Cancel), L"Cancel"));
+}
+
 static void Fuzz(void) {
     static char junk[4000];
     for (int k = 0; k < 200; k++) {
@@ -271,6 +291,7 @@ int main(int argc, char **argv) {
     assert(DeleteProfile(2) && !LoadProfile(2, &loaded));
     remove(ini);
 
+    TestLanguages();
     TestReceipts();
     TestLogos();
     TestLabels();

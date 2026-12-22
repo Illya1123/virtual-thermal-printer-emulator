@@ -9,6 +9,7 @@
 #include "platform/linux/platform.c"
 #include "platform/linux/canvas.c"
 #endif
+#include "language/language.c"
 #include "printer/paper.c"
 #include "network/stream.c"
 #include "printer/line.c"

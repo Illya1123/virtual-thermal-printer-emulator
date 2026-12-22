@@ -62,12 +62,17 @@ static void SetText(GtkWidget *w, void (*set)(GtkWidget *, const char *), const 
 static void SetTitle(GtkWidget *w, const char *s) { gtk_window_set_title(GTK_WINDOW(w), s); }
 static void SetButton(GtkWidget *w, const char *s) { gtk_button_set_label(GTK_BUTTON(w), s); }
 static void SetLabel(GtkWidget *w, const char *s) { gtk_label_set_text(GTK_LABEL(w), s); }
+static void SetCaption(GtkWidget *w, const char *s) { // GTK marks the Alt key with _
+    char *caption = g_strdelimit(g_strdup(s), "&", '_');
+    gtk_label_set_text_with_mnemonic(GTK_LABEL(w), caption);
+    g_free(caption);
+}
 static void AddChoice(GtkWidget *w, const char *s) { gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(w), s); }
 static void SetEntry(GtkWidget *w, const char *s) { gtk_entry_set_text(GTK_ENTRY(w), s); }
 
 static void RefreshWindow(void) {
     SetText(g_window, SetTitle, g_profile.name);
-    SetText(g_clearButton, SetButton, T(L"Clear all", L"Xóa hết"));
+    SetText(g_clearButton, SetButton, T(ClearAll));
     gtk_widget_queue_draw(g_area);
 }
 
@@ -82,12 +87,12 @@ static BOOL EditProfile(Profile *profile) {
     gtk_window_set_transient_for(GTK_WINDOW(d), GTK_WINDOW(g_window));
     gtk_window_set_modal(GTK_WINDOW(d), TRUE);
     SetText(d, SetTitle, ProfileDialogTitle(profile));
-    SetText(gtk_dialog_add_button(GTK_DIALOG(d), "", GTK_RESPONSE_CANCEL), SetButton, T(L"Cancel", L"Hủy"));
-    SetText(gtk_dialog_add_button(GTK_DIALOG(d), "", GTK_RESPONSE_OK), SetButton, T(L"Save", L"Lưu"));
+    SetText(gtk_dialog_add_button(GTK_DIALOG(d), "", GTK_RESPONSE_CANCEL), SetButton, T(Cancel));
+    SetText(gtk_dialog_add_button(GTK_DIALOG(d), "", GTK_RESPONSE_OK), SetButton, T(Save));
     gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_OK);
-    SetText(nameLabel, SetLabel, T(L"Printer name", L"Tên máy in"));
-    SetText(portLabel, SetLabel, T(L"Port (each printer needs its own)", L"Cổng (mỗi máy in một cổng riêng)"));
-    SetText(paperLabel, SetLabel, T(L"Paper", L"Giấy"));
+    SetText(nameLabel, SetCaption, T(NameLabel));
+    SetText(portLabel, SetCaption, T(PortLabel));
+    SetText(paperLabel, SetCaption, T(PaperLabel));
     for (int i = 0; i < (int)ARRAYSIZE(g_paperChoices); i++) {
         SetText(paper, AddChoice, PaperName(g_paperChoices[i]));
         if (g_paperChoices[i] == profile->paper) gtk_combo_box_set_active(GTK_COMBO_BOX(paper), i);
@@ -109,6 +114,7 @@ static BOOL EditProfile(Profile *profile) {
         if (GTK_IS_LABEL(items[i])) gtk_label_set_xalign(GTK_LABEL(items[i]), 0);
         gtk_box_pack_start(GTK_BOX(box), items[i], FALSE, FALSE, 0);
     }
+    for (int i = 0; i < 6; i += 2) gtk_label_set_mnemonic_widget(GTK_LABEL(items[i]), items[i + 1]);
     gtk_widget_show_all(d);
     while (!saved && gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK) {
         Profile edited = *profile;
@@ -134,6 +140,12 @@ static GtkWidget *AddMenuItem(GtkWidget *menu, const WCHAR *text, int cmd) {
     return item;
 }
 
+static void AddCheckItem(GtkWidget *menu, const WCHAR *text, BOOL on, int cmd) {
+    WCHAR s[80];
+    swprintf(s, 80, L"%ls %ls", on ? L"✓" : L"   ", text);
+    AddMenuItem(menu, s, cmd);
+}
+
 static void ShowMenu(void) {
     static GtkWidget *menu;
     Profile p;
@@ -144,24 +156,25 @@ static void ShowMenu(void) {
     g_signal_connect(menu, "destroy", G_CALLBACK(gtk_widget_destroyed), &menu);
     for (int slot = 1; slot <= MAX_PROFILES; slot++) {
         if (!LoadProfile(slot, &p)) continue;
-        WCHAR s[NAME_CHARS + 60];
+        WCHAR s[NAME_CHARS + 60], port[24];
         BOOL open = IsProfileOpen(slot);
-        swprintf(s, ARRAYSIZE(s), T(L"%ls %ls   Port %d%ls", L"%ls %ls   Cổng %d%ls"), open ? L"✓" : L"   ", p.name, p.port,
-                 open ? L"" : T(L" (closed)", L" (đang tắt)"));
+        swprintf(port, 24, T(PortNumber), p.port);
+        swprintf(s, ARRAYSIZE(s), L"%ls %ls   %ls%ls", open ? L"✓" : L"   ", p.name, port,
+                 open ? L"" : T(Closed));
         AddMenuItem(menu, s, CMD_OPEN + slot);
         count++;
     }
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-    AddMenuItem(menu, T(L"Clone this printer…", L"Nhân bản máy in này…"), CMD_CLONE);
-    AddMenuItem(menu, T(L"Printer settings…", L"Cài đặt máy in…"), CMD_EDIT);
-    gtk_widget_set_sensitive(AddMenuItem(menu, T(L"Delete this printer…", L"Xóa máy in này…"), CMD_DELETE), count > 1);
+    AddMenuItem(menu, T(MenuClone), CMD_CLONE);
+    AddMenuItem(menu, T(MenuSettings), CMD_EDIT);
+    gtk_widget_set_sensitive(AddMenuItem(menu, T(MenuDelete), CMD_DELETE), count > 1);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-    AddMenuItem(menu, T(L"Save bills as images", L"Lưu bill thành ảnh"), CMD_SAVE);
-    AddMenuItem(menu, g_autoSave ? T(L"✓ Save every bill automatically", L"✓ Tự động lưu mọi bill")
-                                 : T(L"Save every bill automatically", L"Tự động lưu mọi bill"), CMD_AUTOSAVE);
+    AddMenuItem(menu, T(MenuSave), CMD_SAVE);
+    AddCheckItem(menu, T(MenuAutoSave), g_autoSave, CMD_AUTOSAVE);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
-    AddMenuItem(menu, g_onTop ? T(L"✓ Always on top", L"✓ Ghim trên màn hình") : T(L"Always on top", L"Ghim trên màn hình"), CMD_ONTOP);
-    AddMenuItem(menu, T(L"Tiếng Việt", L"English"), CMD_LANGUAGE);
+    AddCheckItem(menu, T(MenuOnTop), g_onTop, CMD_ONTOP);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    for (int i = 0; i < LANGUAGE_COUNT; i++) AddCheckItem(menu, g_languages[i].name, i == g_language, CMD_LANGUAGE + i);
     gtk_widget_show_all(menu);
     gtk_menu_popup_at_widget(GTK_MENU(menu), g_menuButton, GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
 }
@@ -278,7 +291,7 @@ static void OnActivate(GtkApplication *app, gpointer data) {
     g_onPaper = OnPaper;
     UpdateStatus();
     RefreshWindow();
-    g_timeout_add_seconds(5, OnStatusTimer, NULL);
+    g_timeout_add_seconds(1, OnStatusTimer, NULL);
     LoadOnTop();
     ApplyOnTop();
     gtk_widget_show_all(g_window);

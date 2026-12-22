@@ -78,9 +78,9 @@ static void DrawBill(Canvas *c, const Bill *b, int y) {
     int top = y + Scale(CAPTION), bottom = top + pad + ph + Scale(min(b->lift, PAD));
     const struct tm *t = localtime(&b->time);
     WCHAR s[120];
-    swprintf(s, 120, T(L"Bill #%d   %02d:%02d:%02d   from %hs%ls", L"Bill #%d   %02d:%02d:%02d   từ %hs%ls"), b->number,
+    swprintf(s, 120, T(BillTitle), b->number,
              t->tm_hour, t->tm_min, t->tm_sec, b->ip,
-             b->open || b->shown < b->rows ? T(L"   printing…", L"   đang in…") : L"");
+             b->open || b->shown < b->rows ? T(BillPrinting) : L"");
     DrawLabel(c, s, pad, y, g_viewWidth - pad, top, RGB(70, 78, 86), 0);
     Shade(c, l + Scale(3), top + Scale(4), r + Scale(3), bottom + Scale(3), 30);
     FillBox(c, l, top, r, bottom, RGB(255, 255, 255));
@@ -107,8 +107,8 @@ static void DrawPrinterFront(Canvas *c) {
     int cy = slot + Scale(PRINTER - SLOT) / 2, x = r - Scale(28);
     FillRound(c, x, cy - Scale(5), x + Scale(10), cy + Scale(5), Scale(5), led);
     WCHAR port[24];
-    swprintf(port, 24, T(L"Port %d", L"Cổng %d"), g_profile.port);
-    DrawLabel(c, g_serverError ? T(L"Port error", L"Lỗi cổng") : g_printing ? T(L"Printing…", L"Đang in…") : port,
+    swprintf(port, 24, T(PortNumber), g_profile.port);
+    DrawLabel(c, g_serverError ? T(PortError) : g_printing ? T(Printing) : port,
               x - Scale(110), slot, x - Scale(10), g_viewHeight, RGB(190, 200, 206), LABEL_RIGHT);
     DrawLabel(c, g_profile.name, Scale(20), slot, x - Scale(110), g_viewHeight, RGB(236, 240, 242), LABEL_TITLE);
 }
@@ -134,10 +134,7 @@ static void DrawScreen(Canvas *c) {
 
     if (empty) {
         WCHAR s[200];
-        swprintf(s, 200, T(L"No bills yet\n\nAdd a printer on a Standard TCP/IP Port\n"
-                           L"with the IP above, protocol Raw, port %d",
-                           L"Chưa có bill nào\n\nThêm máy in bằng cổng Standard TCP/IP Port,\n"
-                           L"nhập IP ở trên, giao thức Raw, cổng %d"), g_profile.port);
+        swprintf(s, 200, T(NoBills), g_profile.port);
         DrawLabel(c, s, 2 * pad, bar + (slot - bar) / 3, r - 2 * pad, slot, RGB(90, 98, 106), LABEL_PARAGRAPH);
     }
     DrawPrinterFront(c);

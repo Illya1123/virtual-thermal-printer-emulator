@@ -63,15 +63,15 @@ static INT_PTR CALLBACK ProfileDialogProc(HWND d, UINT m, WPARAM wp, LPARAM lp) 
         SetWindowTextW(d, ProfileDialogTitle(profile));
         SendDlgItemMessageW(d, IDC_NAME, EM_LIMITTEXT, NAME_CHARS - 1, 0);
         SendDlgItemMessageW(d, IDC_PORT, EM_LIMITTEXT, 5, 0);
-        SetDlgItemTextW(d, IDC_NAME_LABEL, T(L"Printer &name", L"&Tên máy in"));
-        SetDlgItemTextW(d, IDC_PORT_LABEL, T(L"&Port (each printer needs its own)", L"&Cổng (mỗi máy in một cổng riêng)"));
-        SetDlgItemTextW(d, IDC_PAPER_LABEL, T(L"P&aper", L"&Giấy"));
+        SetDlgItemTextW(d, IDC_NAME_LABEL, T(NameLabel));
+        SetDlgItemTextW(d, IDC_PORT_LABEL, T(PortLabel));
+        SetDlgItemTextW(d, IDC_PAPER_LABEL, T(PaperLabel));
         for (int i = 0; i < (int)ARRAYSIZE(g_paperChoices); i++) {
             SendDlgItemMessageW(d, IDC_PAPER, CB_ADDSTRING, 0, (LPARAM)PaperName(g_paperChoices[i]));
             if (g_paperChoices[i] == profile->paper) SendDlgItemMessageW(d, IDC_PAPER, CB_SETCURSEL, i, 0);
         }
-        SetDlgItemTextW(d, IDOK, T(L"Save", L"Lưu"));
-        SetDlgItemTextW(d, IDCANCEL, T(L"Cancel", L"Hủy"));
+        SetDlgItemTextW(d, IDOK, T(Save));
+        SetDlgItemTextW(d, IDCANCEL, T(Cancel));
         SetDlgItemTextW(d, IDC_NAME, profile->name);
         SetDlgItemInt(d, IDC_PORT, profile->port, FALSE);
         return TRUE;
@@ -109,23 +109,26 @@ static void ShowMenu(void) {
     int count = 0;
     for (int slot = 1; slot <= MAX_PROFILES; slot++) {
         if (!LoadProfile(slot, &p)) continue;
-        WCHAR s[2 * NAME_CHARS + 40], *o = s;
+        WCHAR s[2 * NAME_CHARS + 40], port[24], *o = s;
         for (WCHAR *c = p.name; *c; c++) { if (*c == L'&') *o++ = L'&'; *o++ = *c; }
         BOOL open = IsProfileOpen(slot);
-        swprintf(o, 40, T(L"\tPort %d%ls", L"\tCổng %d%ls"), p.port, open ? L"" : T(L" (closed)", L" (đang tắt)"));
+        swprintf(port, 24, T(PortNumber), p.port);
+        swprintf(o, 40, L"\t%ls%ls", port, open ? L"" : T(Closed));
         AppendMenuW(menu, MF_STRING | (open ? MF_CHECKED : 0), CMD_OPEN + slot, s);
         count++;
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, CMD_CLONE, T(L"Clone this printer…", L"Nhân bản máy in này…"));
-    AppendMenuW(menu, MF_STRING, CMD_EDIT, T(L"Printer settings…", L"Cài đặt máy in…"));
-    AppendMenuW(menu, MF_STRING | (count < 2 ? MF_GRAYED : 0), CMD_DELETE, T(L"Delete this printer…", L"Xóa máy in này…"));
+    AppendMenuW(menu, MF_STRING, CMD_CLONE, T(MenuClone));
+    AppendMenuW(menu, MF_STRING, CMD_EDIT, T(MenuSettings));
+    AppendMenuW(menu, MF_STRING | (count < 2 ? MF_GRAYED : 0), CMD_DELETE, T(MenuDelete));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, CMD_SAVE, T(L"Save bills as images", L"Lưu bill thành ảnh"));
-    AppendMenuW(menu, MF_STRING | (g_autoSave ? MF_CHECKED : 0), CMD_AUTOSAVE, T(L"Save every bill automatically", L"Tự động lưu mọi bill"));
+    AppendMenuW(menu, MF_STRING, CMD_SAVE, T(MenuSave));
+    AppendMenuW(menu, MF_STRING | (g_autoSave ? MF_CHECKED : 0), CMD_AUTOSAVE, T(MenuAutoSave));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING | (g_onTop ? MF_CHECKED : 0), CMD_ONTOP, T(L"Always on top", L"Ghim trên màn hình"));
-    AppendMenuW(menu, MF_STRING, CMD_LANGUAGE, T(L"Tiếng Việt", L"English"));
+    AppendMenuW(menu, MF_STRING | (g_onTop ? MF_CHECKED : 0), CMD_ONTOP, T(MenuOnTop));
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    for (int i = 0; i < LANGUAGE_COUNT; i++)
+        AppendMenuW(menu, MF_STRING | (i == g_language ? MF_CHECKED : 0), CMD_LANGUAGE + i, g_languages[i].name);
     RECT r;
     GetWindowRect(g_menuButton, &r);
     TrackPopupMenu(menu, TPM_RIGHTALIGN, r.right, r.bottom, 0, g_window, NULL);
@@ -159,7 +162,7 @@ static void DrawBarButton(const DRAWITEMSTRUCT *d) {
     SetBkMode(d->hDC, TRANSPARENT);
     SetTextColor(d->hDC, RGB(255, 255, 255));
     SelectObject(d->hDC, g_fontSmall);
-    DrawTextW(d->hDC, d->CtlID == ID_MENU ? L"⋮" : T(L"Clear all", L"Xóa hết"), -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+    DrawTextW(d->hDC, d->CtlID == ID_MENU ? L"⋮" : T(ClearAll), -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
 }
 
 static LRESULT CALLBACK WindowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
@@ -266,7 +269,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show) {
     g_menuButton = CreateWindowW(L"BUTTON", L"Menu", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
                                  0, 0, 0, 0, g_window, (HMENU)ID_MENU, hi, NULL);
     UpdateStatus();
-    SetTimer(g_window, TIMER_STATUS, 5000, NULL);
+    SetTimer(g_window, TIMER_STATUS, 1000, NULL);
     LoadOnTop();
     ApplyOnTop();
     ShowWindow(g_window, show);

@@ -14,8 +14,6 @@
 static inline int min(int a, int b) { return a < b ? a : b; }
 static inline int max(int a, int b) { return a > b ? a : b; }
 
-static BOOL g_vietnamese;
-static inline const WCHAR *T(const WCHAR *en, const WCHAR *vi) { return g_vietnamese ? vi : en; }
 
 #define PAPER_DOTS 864 // widest supported, 108mm at 203 dpi
 #define DOTS_80MM 576

@@ -233,10 +233,10 @@ static void PrintBarcode(Printer *prn, int m) {
     FlushPending(prn);
     Runs r = {.n = 0};
     BOOL ok = EncodeBarcode(&r, m, d, n, prn->barModule, hri);
-    if (!ok) { PrintNote(prn, T(L"[Barcode: invalid data]", L"[Mã vạch: dữ liệu không hợp lệ]")); return; }
+    if (!ok) { PrintNote(prn, T(BarcodeInvalid)); return; }
     int w = 0;
     for (int i = 0; i < r.n; i++) w += r.w[i];
-    if (w > prn->areaWidth) { PrintNote(prn, T(L"[Barcode wider than paper]", L"[Mã vạch rộng quá khổ giấy]")); return; }
+    if (w > prn->areaWidth) { PrintNote(prn, T(BarcodeTooWide)); return; }
     if (prn->hri & 1) PrintHri(prn, hri);
     BYTE row[ROW_BYTES] = {0};
     int x = AlignOffset(prn, w);
@@ -257,7 +257,7 @@ static void PrintPdf417(Printer *prn) {
     FlushPending(prn);
     if (!prn->pdfLen) return;
     if (!EncodePdf417(&pdf, prn->pdfData, prn->pdfLen, prn->pdfColumns, prn->pdfRows, prn->pdfLevel, z, z * prn->pdfHeight, prn->areaWidth)) {
-        PrintNote(prn, T(L"[PDF417 does not fit]", L"[PDF417 không vừa khổ giấy]"));
+        PrintNote(prn, T(Pdf417TooBig));
         return;
     }
     int w = Pdf417Width(&pdf, prn->pdfTruncated) * z, dx = AlignOffset(prn, w);
@@ -273,11 +273,11 @@ static void PrintQr(Printer *prn) {
     FlushPending(prn);
     if (!prn->qrLen) return;
     if (!EncodeQr(prn, prn->qrData, prn->qrLen, prn->qrLevel)) {
-        PrintNote(prn, T(L"[QR: data too long]", L"[QR: dữ liệu quá dài]"));
+        PrintNote(prn, T(QrTooLong));
         return;
     }
     int n = qrcodegen_getSize(prn->qrCode), z = prn->qrModule;
-    if (n * z > prn->areaWidth) { PrintNote(prn, T(L"[QR wider than paper]", L"[QR rộng quá khổ giấy]")); return; }
+    if (n * z > prn->areaWidth) { PrintNote(prn, T(QrTooWide)); return; }
     int dx = AlignOffset(prn, n * z);
     for (int y = 0; y < n; y++) {
         BYTE r[ROW_BYTES] = {0};
@@ -308,7 +308,7 @@ static void Code2dCommand(Printer *prn, int len) { // GS ( k
     SkipBytes(prn, max(0, len - 2));
     if (fn == 81 && cn == 49) PrintQr(prn);
     else if (fn == 81 && cn == 48) PrintPdf417(prn);
-    else if (fn == 81) PrintNote(prn, T(L"[2D code: not supported]", L"[Mã 2D: chưa hỗ trợ]"));
+    else if (fn == 81) PrintNote(prn, T(Code2dUnsupported));
     else if (cn == 49 && fn == 67) prn->qrModule = min(16, max(1, a));
     else if (cn == 49 && fn == 69) prn->qrLevel = a >= 48 && a <= 51 ? a - 48 : 0;
     else if (cn == 48 && fn == 65) prn->pdfColumns = min(30, a);

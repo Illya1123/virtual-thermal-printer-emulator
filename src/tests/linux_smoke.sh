@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the real app on a virtual display. Usage: xvfb-run dbus-run-session sh src/tests/linux_smoke.sh
 set -eu
+export LC_ALL=C.UTF-8
 export HOME="$PWD/build/smoke" XDG_CONFIG_HOME="$PWD/build/smoke"
 rm -rf "$XDG_CONFIG_HOME"
 mkdir -p "$XDG_CONFIG_HOME/virtual-bill"
@@ -21,6 +22,7 @@ job | nc -N 127.0.0.1 9101
 sleep 3
 one=$(xdotool search --name '^Front$' | tail -1)
 two=$(xdotool search --name '^Bếp$' | tail -1)
+[ -n "$one" ] && [ -n "$two" ] # import waits for a click without a window
 import -window "$one" build/linux-front.png
 import -window "$two" build/linux-kitchen.png
 [ "$(identify -format %w "$HOME/Pictures/Virtual Bill/Front/"*.png)" = 608 ]
@@ -40,5 +42,10 @@ import -window root build/linux-clone.png
 xdotool key Return
 wait_for 9102
 [ "$(pgrep -cx virtual-bill)" = 3 ]
+
+# the language changes in open windows
+sed -i 's/^\[app\]$/[app]\nlanguage=vi/' "$XDG_CONFIG_HOME/virtual-bill/profiles.ini"
+sleep 2
+import -window root build/linux-vietnamese.png
 pkill -x virtual-bill
 echo "smoke OK"

@@ -1,7 +1,7 @@
 // Everything the window does that is not tied to one operating system.
 #include "core/modules.h"
 
-enum { CMD_CLONE = 900, CMD_EDIT, CMD_DELETE, CMD_LANGUAGE, CMD_SAVE, CMD_AUTOSAVE, CMD_ONTOP, CMD_OPEN = 1000 }; // CMD_OPEN + slot
+enum { CMD_CLONE = 900, CMD_EDIT, CMD_DELETE, CMD_SAVE, CMD_AUTOSAVE, CMD_ONTOP, CMD_LANGUAGE = 950, CMD_OPEN = 1000 }; // CMD_OPEN + slot
 
 static BOOL g_autoSave, g_autoSaveFailed, g_onTop;
 
@@ -27,14 +27,14 @@ static void CloseApp(void);
 static void ApplyOnTop(void);               // g_onTop to the window
 static void RefreshWindow(void);            // title, buttons and contents
 
-// Returns TRUE if the status line changed.
+// Returns TRUE if the window needs a repaint.
 static BOOL UpdateStatus(void) {
     WCHAR s[160];
     char ip[46] = "127.0.0.1";
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(53)};
     socklen_t len = sizeof a;
     if (!g_autoSaveFailed) LoadAutoSave();
-    LoadLanguage(); // may have been changed in another window
+    BOOL changed = LoadLanguage(); // the other windows pick it up here
     if (g_serverError) g_serverError = ListenOn(g_profile.port); // the port may be free by now
     // UDP connect sends nothing, it only picks the outgoing adapter
     SOCKET u = socket(AF_INET, SOCK_DGRAM, 0);
@@ -43,8 +43,8 @@ static BOOL UpdateStatus(void) {
         inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
     closesocket(u);
     if (g_serverError) PortErrorText(g_profile.port, g_serverError, s, 160);
-    else swprintf(s, 160, T(L"● Ready   %hs : %d", L"● Sẵn sàng   %hs : %d"), ip, g_profile.port);
-    if (!wcscmp(s, g_status)) return FALSE;
+    else swprintf(s, 160, T(Ready), ip, g_profile.port);
+    if (!wcscmp(s, g_status)) return changed;
     wcscpy(g_status, s);
     return TRUE;
 }
@@ -60,8 +60,7 @@ static void AutoSave(void) {
     if (!g_autoSave || SaveBills()) return;
     g_autoSaveFailed = TRUE;
     g_autoSave = FALSE; // one message, not one per bill
-    ShowError(T(L"Could not save the bills. Automatic saving is off until the next start.",
-                L"Không lưu được bill. Tự động lưu tạm tắt tới lần mở sau."));
+    ShowError(T(AutoSaveFailed));
 }
 
 static void ClearBills(void) {
@@ -83,13 +82,12 @@ static BOOL StepPaper(void) {
 
 static void RunCommand(int cmd) {
     if (cmd > CMD_OPEN && cmd <= CMD_OPEN + MAX_PROFILES) {
-        if (!OpenProfile(cmd - CMD_OPEN)) ShowError(T(L"Could not open this printer.", L"Không mở được máy in này."));
+        if (!OpenProfile(cmd - CMD_OPEN)) ShowError(T(OpenFailed));
     } else if (cmd == CMD_CLONE) {
         Profile clone;
         SuggestClone(&g_profile, &clone);
         if (EditProfile(&clone) && !OpenProfile(clone.slot))
-            ShowError(T(L"The clone was saved, but its window could not be opened.",
-                        L"Đã lưu bản nhân bản nhưng không mở được cửa sổ."));
+            ShowError(T(CloneNotOpened));
     } else if (cmd == CMD_EDIT) {
         Profile edited = g_profile;
         if (EditProfile(&edited)) {
@@ -98,18 +96,17 @@ static void RunCommand(int cmd) {
         }
     } else if (cmd == CMD_DELETE) {
         WCHAR s[240];
-        swprintf(s, 240, T(L"Delete \"%ls\" (port %d)?\nThe bills shown in this window will be lost too.",
-                           L"Xóa máy in \"%ls\" (cổng %d)?\nCác bill đang hiện trong cửa sổ này cũng mất."),
+        swprintf(s, 240, T(ConfirmDelete),
                  g_profile.name, g_profile.port);
         if (Confirm(s)) {
             if (DeleteProfile(g_profile.slot)) { CloseApp(); return; }
-            ShowError(T(L"Could not write the settings file.", L"Không ghi được file cấu hình."));
+            ShowError(T(SettingsNotSaved));
         }
     } else if (cmd == CMD_SAVE) {
         WCHAR folder[NAME_CHARS];
         FolderName(g_profile.name, folder);
         if (SaveBills()) ShowPictures(folder);
-        else ShowError(T(L"Could not save the bills.", L"Không lưu được bill."));
+        else ShowError(T(SaveFailed));
     } else if (cmd == CMD_AUTOSAVE) {
         WriteSetting(L"app", L"autosave", g_autoSave ? L"0" : L"1");
         g_autoSaveFailed = FALSE;
@@ -120,7 +117,8 @@ static void RunCommand(int cmd) {
         g_onTop = !g_onTop;
         WriteSetting(Section(g_profile.slot, section), L"ontop", g_onTop ? L"1" : L"0");
         ApplyOnTop();
-    } else if (cmd == CMD_LANGUAGE) WriteSetting(L"app", L"language", g_vietnamese ? L"en" : L"vi");
+    } else if (cmd >= CMD_LANGUAGE && cmd < CMD_LANGUAGE + LANGUAGE_COUNT)
+        WriteSetting(L"app", L"language", g_languages[cmd - CMD_LANGUAGE].code);
     UpdateStatus();
     RefreshWindow();
 }
