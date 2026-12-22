@@ -1,42 +1,81 @@
-# Virtual Bill: máy in bill ảo qua LAN
+# Virtual Bill Printer
 
-Phần mềm C/Win32, một file `virtual-bill.exe`. Nó nghe cổng TCP 9100 như máy in bill 80mm thật và hiện bill lên cửa sổ dọc.
+A virtual 80mm receipt printer for Windows. It listens on TCP port 9100 like a real network printer and shows each bill on screen, so you can check receipts without using paper.
 
-## Dùng
+Written in plain C and Win32. One small `virtual-bill.exe`, nothing to install.
 
-1. Mở `virtual-bill.exe`. Địa chỉ IP và cổng hiện ở thanh trên cùng.
-2. Cho phép qua tường lửa nếu máy khác trong LAN cần in tới (PowerShell quyền Admin):
+<p align="center"><img src="docs/images/printing.gif" width="360" alt="A bill rising out of the virtual printer while it prints"></p>
+
+## Features
+
+- Works with any ESC/POS driver through a Standard TCP/IP port. Tested with output from the CPP-3100, CPP-3000 and TP805L drivers.
+- Text, images, barcodes, QR codes, paper cut and printer status replies.
+- Paper rises out of the printer while a bill is printing.
+- Several printers at once, each with its own name and port.
+- English and Vietnamese UI.
+
+## Getting started
+
+1. Build with `build.bat` (see [Development](#development)) and run `virtual-bill.exe`. The IP address and port are shown at the top.
+2. In Windows, open *Printer properties → Ports → Add Port → Standard TCP/IP Port → New Port*.
+   - IP: `127.0.0.1` when printing from the same computer, otherwise the address shown in the app.
+   - If Windows asks for a device type, choose *Generic Network Card*.
+   - Under *Configure Port*, choose **Raw**, enter the port shown in the app (**9100** by default) and turn off *SNMP Status Enabled*.
+3. To print from other computers on the LAN, allow the app through the firewall. In PowerShell as administrator:
 
    ```powershell
-   New-NetFirewallRule -DisplayName "Virtual Bill 9100" -Direction Inbound -Protocol TCP -LocalPort 9100 -RemoteAddress LocalSubnet -Action Allow -Profile Any
+   New-NetFirewallRule -DisplayName "Virtual Bill" -Direction Inbound -Protocol TCP -Program "C:\path\to\virtual-bill.exe" -RemoteAddress LocalSubnet -Action Allow -Profile Any
    ```
 
-3. Gắn vào driver: *Printer properties → Ports → Add Port → Standard TCP/IP Port → New Port*.
-   - IP: `127.0.0.1` nếu in từ chính máy này, hoặc IP trên thanh tiêu đề nếu in từ máy khác.
-   - Nếu Windows hỏi loại thiết bị: chọn *Generic Network Card*.
-   - Trong *Configure Port*: Protocol **Raw**, Port **9100**, bỏ chọn *SNMP Status Enabled*.
+4. Print. The bill comes out of the printer at the bottom of the window. The light blinks while printing and turns red if the port cannot be opened.
 
-Cuộn bằng con lăn, kéo chuột hoặc phím mũi tên. Kéo rộng cửa sổ để phóng to bill.
-Mỗi lệnh cắt giấy hoặc lần đóng kết nối kết thúc một bill. Giữ 100 bill mới nhất, không lưu ra đĩa.
+## Several printers
 
-## Phát triển
+<img src="docs/images/printers.png" width="720" alt="Two printers side by side: the front desk on port 9100 and the kitchen on port 9101">
 
-`build.bat` tạo exe, `build.bat test` chạy tự kiểm tra trên cổng 9199. Cần MinGW-w64 gcc.
-`build\print-test.exe job.prn <thư mục>` đổi một file in thành ảnh `.bmp`.
+Use the **⋮** menu to clone a printer, change its name and port, delete it, or open another one. Names and ports must be unique. Every printer runs in its own window.
 
-Quy ước theo dự án `windows-pro`: một translation unit, include tính từ `src/`, hàm `PascalCase`, biến toàn cục `g_camelCase`.
-
-| File trong `src/` | Việc |
+| Menu | Clone |
 |---|---|
-| `core/main.c` | khởi động |
-| `core/modules.h` | ghép module theo thứ tự phụ thuộc |
-| `core/ui.c` | cửa sổ, cuộn, hiệu ứng giấy chạy |
-| `network/server.c` | nghe cổng, mỗi kết nối một luồng |
-| `network/stream.c` | đọc/ghi byte |
-| `printer/escpos.c` | bảng lệnh ESC/POS: **thêm lệnh mới ở đây** |
-| `printer/line.c` | chữ, canh lề, xuống dòng, cắt giấy |
-| `printer/image.c` | ảnh raster, ESC *, GS ( L |
-| `printer/barcode.c` | mã vạch, QR |
-| `printer/paper.c` | danh sách bill và khóa dùng chung với giao diện |
-| `tests/print_test.c` | tự kiểm tra |
-| `third_party/qrcodegen/` | mã hoá QR (Nayuki, MIT) |
+| <img src="docs/images/menu.png" alt="Printer menu"> | <img src="docs/images/clone.png" alt="Clone dialog with name and port"> |
+
+`virtual-bill.exe` opens all saved printers, `virtual-bill.exe 2` opens only number 2. Settings are stored in `%LOCALAPPDATA%\VirtualBill\profiles.ini`. After changing a port, change it in the Windows printer port too.
+
+## Reading bills
+
+A finished bill is cut and lifted off the printer. If it is taller than the window, the view scrolls up to its first line.
+
+The newest bill is next to the printer, older ones are above it. Scroll with the wheel, by dragging, or with the arrow keys. Widen the window to zoom in.
+
+A bill ends when the paper is cut or the connection closes. The last 100 bills are kept in memory and are lost when the window closes.
+
+## Not supported yet
+
+58mm paper, saving bills to a file, TCVN3 text, label printers (TSPL), PDF417, and the UPC-E, CODABAR and CODE93 barcodes. Logos stored inside a real printer are shown as a text placeholder.
+
+## Development
+
+Requires MinGW-w64 gcc: `winget install BrechtSanders.WinLibs.POSIX.UCRT`.
+
+| Command | |
+|---|---|
+| `build.bat` | builds `virtual-bill.exe` |
+| `build.bat test` | builds and runs the tests |
+| `build\print-test.exe job.prn outdir` | renders a captured print job to `.bmp` |
+
+The code is a single translation unit; includes are relative to `src/`.
+
+| Path in `src/` | |
+|---|---|
+| `core/` | startup, saved printers, window, drawing |
+| `network/` | TCP server and byte stream |
+| `printer/` | ESC/POS commands (`escpos.c`), text, images, barcodes, paper |
+| `res/` | dialog and manifest |
+| `tests/` | tests |
+| `third_party/qrcodegen/` | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, MIT |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md). You may use, change and share this project for any noncommercial purpose. Commercial use needs permission from the author. The QR code library keeps its own MIT license.

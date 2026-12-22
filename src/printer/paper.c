@@ -1,8 +1,8 @@
-// Giấy: danh sách bill, mỗi bill là ảnh 1 bit dài dần theo số hàng đã in.
+// List of bills. Each is a 1-bit image that grows as rows are printed.
 #include "printer/printer.h"
 
-CRITICAL_SECTION g_billLock; // bảo vệ g_bills và nội dung các Bill
-Bill *g_bills;           // mới nhất đứng đầu
+CRITICAL_SECTION g_billLock; // guards g_bills and everything in it
+Bill *g_bills;           // newest first
 HWND g_notifyWindow;
 volatile LONG g_notifyPending;
 static int g_billCount;
@@ -13,7 +13,7 @@ static void NotifyUi(void) {
 
 static void FreeBill(Bill *b) { free(b->bits); free(b); }
 
-// Gọi khi đang giữ g_lock.
+// Call with g_billLock held.
 static void EndBill(Printer *prn) {
     if (!prn->bill) return;
     prn->bill->open = FALSE;
@@ -21,7 +21,7 @@ static void EndBill(Printer *prn) {
     prn->bill = NULL;
 }
 
-// Gọi khi đang giữ g_lock. keep = số bill mới nhất giữ lại.
+// Call with g_billLock held. Keeps the newest bills.
 void TrimBills(int keep) {
     Bill **pp = &g_bills;
     while (*pp && keep-- > 0) pp = &(*pp)->next;
@@ -46,7 +46,7 @@ static BOOL GrowBill(Bill *b, int rows) {
     return TRUE;
 }
 
-// Đẩy n hàng ra giấy; rows NULL = giấy trắng.
+// rows == NULL feeds blank paper.
 static void FeedRows(Printer *prn, const BYTE *rows, int n) {
     if (n <= 0) return;
     if (!rows) n = min(n, 2000);

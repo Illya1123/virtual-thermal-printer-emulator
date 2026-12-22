@@ -1,5 +1,7 @@
-// Máy chủ TCP kiểu RAW 9100: mỗi kết nối là một luồng với trạng thái máy in riêng.
+// RAW print server. Every connection gets its own printer state.
 #include "printer/printer.h"
+
+static SOCKET g_listenSocket = INVALID_SOCKET;
 
 static DWORD WINAPI ClientThread(void *arg) {
     Printer *prn = arg;
@@ -22,7 +24,7 @@ static DWORD WINAPI ClientThread(void *arg) {
             default: if (c >= 32) PrintText(prn, c);
             }
         }
-    CutPaper(prn); // đóng kết nối = hết bill, kể cả khi không có lệnh cắt
+    CutPaper(prn); // closing the connection ends the bill, cut or not
     closesocket(prn->sock);
     SelectObject(prn->dc, old);
     DeleteDC(prn->dc);
@@ -33,13 +35,17 @@ static DWORD WINAPI ClientThread(void *arg) {
     return 0;
 }
 
-static __attribute__((noreturn)) DWORD WINAPI AcceptThread(void *arg) {
+static DWORD WINAPI AcceptThread(void *arg) {
     SOCKET ls = (SOCKET)arg;
     for (;;) {
         struct sockaddr_in a;
         int len = sizeof a, on = 1;
         SOCKET s = accept(ls, (struct sockaddr *)&a, &len);
-        if (s == INVALID_SOCKET) { Sleep(100); continue; }
+        if (s == INVALID_SOCKET) {
+            if (g_listenSocket != ls) return 0; // moved to another port
+            Sleep(100);
+            continue;
+        }
         Printer *prn = calloc(1, sizeof *prn);
         if (!prn) { closesocket(s); continue; }
         setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (char *)&on, sizeof on);
@@ -50,16 +56,49 @@ static __attribute__((noreturn)) DWORD WINAPI AcceptThread(void *arg) {
     }
 }
 
-// Trả về 0 nếu đang nghe, ngược lại là mã lỗi Winsock.
+static int OpenListener(int port, SOCKET *out) {
+    int on = 1;
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s == INVALID_SOCKET) return WSAGetLastError();
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on);
+    if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, SOMAXCONN)) {
+        int e = WSAGetLastError();
+        closesocket(s);
+        return e;
+    }
+    *out = s;
+    return 0;
+}
+
+// These return 0 or a Winsock error.
+static int ProbePort(int port) {
+    SOCKET s;
+    int e = OpenListener(port, &s);
+    if (!e) closesocket(s);
+    return e;
+}
+
+// Keeps the old port if the new one fails. Jobs in progress are not interrupted.
+static int ListenOn(int port) {
+    SOCKET s, old = g_listenSocket;
+    int e = OpenListener(port, &s);
+    if (e) return e;
+    g_listenSocket = s;
+    if (old != INVALID_SOCKET) closesocket(old);
+    HANDLE t = CreateThread(NULL, 0, AcceptThread, (void *)s, 0, NULL);
+    if (!t) {
+        closesocket(s);
+        g_listenSocket = INVALID_SOCKET;
+        return WSAENOBUFS;
+    }
+    CloseHandle(t);
+    return 0;
+}
+
 int StartServer(int port) {
     WSADATA wd;
-    int e = WSAStartup(MAKEWORD(2, 2), &wd), on = 1;
-    if (e) return e;
     InitializeCriticalSection(&g_billLock);
-    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
-    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
-    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on);
-    if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, SOMAXCONN)) return WSAGetLastError();
-    CloseHandle(CreateThread(NULL, 0, AcceptThread, (void *)s, 0, NULL));
-    return 0;
+    int e = WSAStartup(MAKEWORD(2, 2), &wd);
+    return e ? e : ListenOn(port);
 }

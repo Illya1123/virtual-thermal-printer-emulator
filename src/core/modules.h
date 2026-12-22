@@ -1,4 +1,4 @@
-// Ghép các module theo thứ tự phụ thuộc (một translation unit).
+// Single translation unit, order matters.
 #pragma once
 #include "printer/paper.c"
 #include "network/stream.c"

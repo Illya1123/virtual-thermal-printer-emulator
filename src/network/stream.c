@@ -1,4 +1,4 @@
-// Đọc/ghi luồng byte của một kết nối; hết dữ liệu thì nhảy về ClientThread.
+// Byte stream of one connection. End of data jumps back to ClientThread.
 #include "printer/printer.h"
 
 static int ReadByte(Printer *prn) {
@@ -10,7 +10,7 @@ static int ReadByte(Printer *prn) {
     return prn->inBuf[prn->inPos++];
 }
 static int ReadWord(Printer *prn) { int a = ReadByte(prn); return a | ReadByte(prn) << 8; }
-// Tham số có thể bị driver bỏ qua: gặp đầu lệnh khác thì trả lại vào luồng.
+// Some drivers leave this argument out; put the byte back if it starts another command.
 static int ReadOptional(Printer *prn) {
     int c = ReadByte(prn);
     if (c == 0x1B || c == 0x1C || c == 0x1D) { prn->inPos--; return 0; }

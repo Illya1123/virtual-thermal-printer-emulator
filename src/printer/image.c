@@ -1,7 +1,6 @@
-// Ảnh: GS v 0, ESC *, GS ( L / GS 8 L.
+// GS v 0, ESC * and GS ( L / GS 8 L images.
 #include "printer/printer.h"
 
-// Một hàng ảnh raster wb byte, phóng sx/sy.
 static void PrintRasterRow(Printer *prn, const BYTE *src, int wb, int sx, int sy) {
     BYTE r[ROW_BYTES] = {0};
     int dx = AlignOffset(prn, wb * 8 * sx);
@@ -60,7 +59,7 @@ static void GraphicsCommand(Printer *prn, unsigned len) { // GS ( L, GS 8 L
             if (!prn->graphic) continue;
             if (fn == 112) {
                 if (i < (unsigned)prn->graphicStride * prn->graphicRows) prn->graphic[i] = c;
-            } else if (hb) { // dữ liệu theo cột
+            } else if (hb) { // column format
                 int x = i / hb, y = i % hb * 8;
                 for (int k = 0; k < 8; k++)
                     if (c & (0x80 >> k) && x < w && y + k < prn->graphicRows)
@@ -75,5 +74,5 @@ static void GraphicsCommand(Printer *prn, unsigned len) { // GS ( L, GS 8 L
         for (int y = 0; y < prn->graphicRows; y++) PrintRasterRow(prn, prn->graphic + y * prn->graphicStride, prn->graphicStride, prn->graphicScaleX, prn->graphicScaleY);
         free(prn->graphic);
         prn->graphic = NULL;
-    } else if (fn == 69 || fn == 85) PrintNote(prn, L"[Logo lưu trong máy in]");
+    } else if (fn == 69 || fn == 85) PrintNote(prn, T(L"[Logo stored in printer]", L"[Logo lưu trong máy in]"));
 }

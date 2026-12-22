@@ -1,4 +1,3 @@
-// Kiểu dữ liệu chung của máy in ảo.
 #pragma once
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -13,22 +12,26 @@
 #include <string.h>
 #include "third_party/qrcodegen/qrcodegen.h"
 
-// Hàm thay cho macro min/max: macro tính đối số hai lần, sai khi đối số là ReadByte().
+// Not the usual macros: those evaluate twice, which breaks min(n, ReadByte(prn)).
 static inline int min(int a, int b) { return a < b ? a : b; }
 static inline int max(int a, int b) { return a > b ? a : b; }
 
-// shortcut: khổ giấy cố định 80mm (576 dot, 203dpi), thêm lựa chọn khi cần kiểm tra bill 58mm
+static BOOL g_vietnamese;
+static inline const WCHAR *T(const WCHAR *en, const WCHAR *vi) { return g_vietnamese ? vi : en; }
+
+// shortcut: 80mm paper only (576 dots at 203 dpi), make it a setting when 58mm bills are needed
 #define PAPER_DOTS 576
 #define ROW_BYTES (PAPER_DOTS / 8)
 #define MAX_BILL_ROWS 30000
 #define MAX_BILLS 100
-#define LINE_ROWS 192 // chữ cao nhất: 24 dot x8
+#define LINE_ROWS 192 // tallest text, 24 dots x8
 
 typedef struct Bill {
     struct Bill *next;
-    BYTE *bits; // 1 = đen, ROWB byte mỗi hàng
-    int rows, capacity, shown, number;
-    BOOL open, dead; // dead: người dùng đã xóa trong khi luồng in còn giữ
+    BYTE *bits; // 1 = black, ROW_BYTES per row
+    int rows, capacity, number;
+    int shown, lift; // rows out of the slot, then dp lifted after the cut
+    BOOL open, dead; // dead: cleared by the user while still printing
     SYSTEMTIME time;
     char ip[46];
 } Bill;
@@ -40,22 +43,22 @@ typedef struct {
     int inLen, inPos;
     char ip[46];
     Bill *bill;
-    int blankRows; // giấy trắng đã đẩy trước khi có mực
+    int blankRows; // paper fed before the first ink
 
     HDC dc;
     HBITMAP cellBitmap;
-    BYTE *cellBits; // vùng vẽ 1 ký tự: 96x192, 12 byte mỗi hàng
+    BYTE *cellBits; // one glyph, 96x192, 12 bytes per row
     HFONT font;
     int fontKey;
 
-    BYTE line[LINE_ROWS][ROW_BYTES]; // dòng đang chờ in, canh theo đáy
+    BYTE line[LINE_ROWS][ROW_BYTES]; // bottom aligned
     int x, lineWidth, lineHeight;
-    WCHAR prevChar; // để ghép dấu thanh tới sau
+    WCHAR prevChar; // for combining marks
     int prevX;
 
-    // Thiết lập hiện hành, về mặc định khi nhận ESC @
+    // Reset by ESC @
     int codePage, fontB, bold, underline, reverse, scaleX, scaleY, charSpacing;
-    int rasterInFeed, rasterRows; // GS U B: ESC J kế tiếp đã gồm chiều cao ảnh vừa in
+    int rasterInFeed, rasterRows; // GS U B: the next ESC J already includes the image height
     int lineSpacing, justify, leftMargin, areaWidth;
     BYTE tabs[32];
     int tabCount;
@@ -64,6 +67,6 @@ typedef struct {
     BYTE qrData[qrcodegen_BUFFER_LEN_MAX];
     BYTE qrTemp[qrcodegen_BUFFER_LEN_MAX], qrCode[qrcodegen_BUFFER_LEN_MAX];
 
-    BYTE *graphic; // GS ( L: ảnh lưu tạm chờ lệnh in
+    BYTE *graphic; // stored by GS ( L until printed
     int graphicStride, graphicRows, graphicScaleX, graphicScaleY;
 } Printer;

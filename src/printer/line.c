@@ -1,4 +1,4 @@
-// Dòng đang chờ in: canh lề, vẽ chữ, xuống dòng, cắt giấy.
+// The line being composed: text, alignment, wrapping, cutting.
 #include "printer/printer.h"
 
 static void SetDot(BYTE *row, int x) { if (x >= 0 && x < PAPER_DOTS) row[x >> 3] |= 0x80 >> (x & 7); }
@@ -14,7 +14,7 @@ static void ClearLine(Printer *prn) {
     prn->prevChar = 0;
 }
 
-// In dòng đang chờ, giấy chạy tổng cộng adv dot (ít nhất bằng chiều cao dòng).
+// Print the line and feed adv dots in total, never less than the line height.
 static void FlushLine(Printer *prn, int adv) {
     int lh = prn->lineHeight, dx = AlignOffset(prn, prn->lineWidth);
     if (lh) {
@@ -71,7 +71,7 @@ static void DrawGlyph(Printer *prn, WCHAR c, int x0) {
 }
 
 static void PutChar(Printer *prn, WCHAR c) {
-    // CP1258 gửi dấu thanh thành byte riêng: ghép vào chữ đứng trước
+    // CP1258 sends tone marks as separate bytes after the letter
     if (c >= 0x300 && c < 0x370 && prn->prevChar) {
         WCHAR s[2] = {prn->prevChar, c}, o[4];
         if (NormalizeString(NormalizationC, s, 2, o, 4) == 1) {

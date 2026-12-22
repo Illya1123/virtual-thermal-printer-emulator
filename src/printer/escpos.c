@@ -1,4 +1,4 @@
-// Bảng lệnh ESC/POS: đọc tham số rồi gọi phần in tương ứng.
+// ESC/POS command parsing.
 #include "printer/printer.h"
 
 static void ResetPrinter(Printer *prn) {
@@ -113,7 +113,7 @@ static void GsCommand(Printer *prn) {
         n = ReadWord(prn);
         if (c == 'k') Code2dCommand(prn, n);
         else if (c == 'L') GraphicsCommand(prn, n);
-        else if (c == 'H' && n == 6) { // hỏi "đã in xong chưa"
+        else if (c == 'H' && n == 6) { // "print finished?" query
             BYTE r[7] = {0x37, 0x22};
             SkipBytes(prn, 2);
             for (int i = 0; i < 4; i++) r[2 + i] = ReadByte(prn);
@@ -131,7 +131,7 @@ static void GsCommand(Printer *prn) {
     case 'h': prn->barHeight = max(1, ReadByte(prn)); break;
     case 'w': prn->barModule = min(6, max(1, ReadByte(prn))); break;
     case 'H': prn->hri = ReadByte(prn) & 3; break;
-    case 'a': if (ReadByte(prn)) Reply(prn, "\x14\0\0\x0F", 4); break; // tự báo trạng thái: sẵn sàng
+    case 'a': if (ReadByte(prn)) Reply(prn, "\x14\0\0\x0F", 4); break; // automatic status back: ready
     case 'r': ReadByte(prn); ReplyByte(prn, 0); break;
     case 'I':
         n = ReadByte(prn);
@@ -139,9 +139,9 @@ static void GsCommand(Printer *prn) {
         else ReplyByte(prn, n == 1 ? 0x20 : 0x02);
         break;
     case '*': n = ReadByte(prn); SkipBytes(prn, n * ReadByte(prn) * 8); break;
-    case '/': ReadByte(prn); PrintNote(prn, L"[Logo lưu trong máy in]"); break;
+    case '/': ReadByte(prn); PrintNote(prn, T(L"[Logo stored in printer]", L"[Logo lưu trong máy in]")); break;
     case 'T': ReadOptional(prn); break;
-    case 'U': // lệnh riêng của driver CPP-3100, đo từ dữ liệu driver gửi ra
+    case 'U': // undocumented, seen in CPP-3100 driver output
         if (ReadByte(prn) == 'B') prn->rasterInFeed = ReadByte(prn) == 2;
         break;
     case '^': case 'z': SkipBytes(prn, 3); break;
@@ -160,7 +160,7 @@ static void FsCommand(Printer *prn) {
         if (c == 'C' && n == 2 && ReadByte(prn) == 48) { n = ReadByte(prn); prn->codePage = n == 2 || n == 50 ? CP_UTF8 : 437; }
         else SkipBytes(prn, c == 'C' && n == 2 ? 1 : n);
         break;
-    case 'p': SkipBytes(prn, 2); PrintNote(prn, L"[Logo lưu trong máy in]"); break;
+    case 'p': SkipBytes(prn, 2); PrintNote(prn, T(L"[Logo stored in printer]", L"[Logo lưu trong máy in]")); break;
     case 'q': for (n = ReadByte(prn); n--;) { unsigned x = ReadWord(prn); SkipBytes(prn, x * ReadWord(prn) * 8); } break;
     case '2': SkipBytes(prn, 74); break;
     case 'S': case '?': SkipBytes(prn, 2); break;
@@ -173,7 +173,7 @@ static void DleCommand(Printer *prn) {
     if (c == 4) {
         int n = ReadByte(prn);
         if (n == 7 || n == 8) ReadByte(prn);
-        ReplyByte(prn, n == 1 ? 0x16 : 0x12); // online, còn giấy, không lỗi
+        ReplyByte(prn, n == 1 ? 0x16 : 0x12); // online, paper ok, no error
     } else if (c == 5) ReadByte(prn);
     else if (c == 20) SkipBytes(prn, ReadByte(prn) == 8 ? 7 : 2);
 }

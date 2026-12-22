@@ -1,0 +1,6 @@
+#define IDD_PROFILE 100
+#define IDC_NAME 101
+#define IDC_PORT 102
+#define IDC_ERROR 103
+#define IDC_NAME_LABEL 104
+#define IDC_PORT_LABEL 105

@@ -1,12 +1,12 @@
-// Mã vạch 1D (GS k) và QR (GS ( k).
+// GS k barcodes and GS ( k QR codes.
 #include "printer/printer.h"
 
-typedef struct { int w[600], n; } Runs; // độ rộng xen kẽ vạch/khoảng, tính bằng dot
+typedef struct { int w[600], n; } Runs; // bar, space, bar... in dots
 static void AddRun(Runs *r, int w) { if (r->n < 600) r->w[r->n++] = w; }
 
 static BOOL EncodeEan(Runs *r, const char *d, int n, int m, char *hri) {
     static const char *L[] = {"3211", "2221", "2122", "1411", "1132", "1231", "1114", "1312", "1213", "3112"};
-    static const BYTE par[] = {0, 11, 13, 14, 19, 25, 28, 21, 22, 26}; // bit 1 = bộ G
+    static const BYTE par[] = {0, 11, 13, 14, 19, 25, 28, 21, 22, 26}; // set bit = G code
     int full = n <= 8 ? 8 : 13, sum = 0;
     char s[14];
     for (int i = 0; i < n; i++) if (!isdigit((BYTE)d[i])) return FALSE;
@@ -123,7 +123,7 @@ static void PrintBarcode(Printer *prn, int m) {
     FlushPending(prn);
     Runs r = {.n = 0};
     BOOL ok = FALSE;
-    if (m == 0 && (n == 11 || n == 12)) { // UPC-A = EAN-13 có số 0 đứng đầu
+    if (m == 0 && (n == 11 || n == 12)) { // UPC-A is EAN-13 with a leading 0
         char e[14] = "0", eh[14];
         strcat(e, d);
         if ((ok = EncodeEan(&r, e, n + 1, prn->barModule, eh))) strcpy(hri, eh + 1);
@@ -133,11 +133,11 @@ static void PrintBarcode(Printer *prn, int m) {
     else if (m == 4) ok = EncodeCode39(&r, d, n, prn->barModule);
     else if (m == 5) ok = EncodeItf(&r, d, n, prn->barModule);
     else if (m == 8) ok = EncodeCode128(&r, d, n, prn->barModule, hri);
-    else if (m == 1 || m == 6 || m == 7) { PrintNote(prn, L"[Mã vạch UPC-E/CODABAR/CODE93: chưa hỗ trợ]"); return; }
-    if (!ok) { PrintNote(prn, L"[Mã vạch: dữ liệu không hợp lệ]"); return; }
+    else if (m == 1 || m == 6 || m == 7) { PrintNote(prn, T(L"[Barcode UPC-E/CODABAR/CODE93: not supported]", L"[Mã vạch UPC-E/CODABAR/CODE93: chưa hỗ trợ]")); return; }
+    if (!ok) { PrintNote(prn, T(L"[Barcode: invalid data]", L"[Mã vạch: dữ liệu không hợp lệ]")); return; }
     int w = 0;
     for (int i = 0; i < r.n; i++) w += r.w[i];
-    if (w > prn->areaWidth) { PrintNote(prn, L"[Mã vạch rộng quá khổ giấy]"); return; }
+    if (w > prn->areaWidth) { PrintNote(prn, T(L"[Barcode wider than paper]", L"[Mã vạch rộng quá khổ giấy]")); return; }
     if (prn->hri & 1) PrintHri(prn, hri);
     BYTE row[ROW_BYTES] = {0};
     int x = AlignOffset(prn, w);
@@ -151,11 +151,11 @@ static void PrintQr(Printer *prn) {
     if (!prn->qrLen) return;
     memcpy(prn->qrTemp, prn->qrData, prn->qrLen);
     if (!qrcodegen_encodeBinary(prn->qrTemp, prn->qrLen, prn->qrCode, prn->qrLevel, 1, 40, qrcodegen_Mask_AUTO, false)) {
-        PrintNote(prn, L"[QR: dữ liệu quá dài]");
+        PrintNote(prn, T(L"[QR: data too long]", L"[QR: dữ liệu quá dài]"));
         return;
     }
     int n = qrcodegen_getSize(prn->qrCode), z = prn->qrModule;
-    if (n * z > prn->areaWidth) { PrintNote(prn, L"[QR rộng quá khổ giấy]"); return; }
+    if (n * z > prn->areaWidth) { PrintNote(prn, T(L"[QR wider than paper]", L"[QR rộng quá khổ giấy]")); return; }
     int dx = AlignOffset(prn, n * z);
     for (int y = 0; y < n; y++) {
         BYTE r[ROW_BYTES] = {0};
@@ -178,7 +178,7 @@ static void Code2dCommand(Printer *prn, int len) { // GS ( k
     int a = len ? ReadByte(prn) : 0;
     if (len) SkipBytes(prn, len - 1);
     if (fn == 81 && cn == 49) PrintQr(prn);
-    else if (fn == 81) PrintNote(prn, L"[Mã 2D (PDF417...): chưa hỗ trợ]");
+    else if (fn == 81) PrintNote(prn, T(L"[2D code (PDF417...): not supported]", L"[Mã 2D (PDF417...): chưa hỗ trợ]"));
     else if (cn == 49 && fn == 67) prn->qrModule = min(16, max(1, a));
     else if (cn == 49 && fn == 69) prn->qrLevel = a >= 48 && a <= 51 ? a - 48 : 0;
 }
