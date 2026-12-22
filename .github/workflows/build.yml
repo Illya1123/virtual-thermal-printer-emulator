@@ -15,6 +15,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev xvfb xauth dbus-x11 xdotool imagemagick netcat-openbsd fonts-dejavu-core adwaita-icon-theme
       - run: make virtual-bill build/print-test
       - run: make test
+      - run: make dist
       - run: xvfb-run -s "-screen 0 1400x900x24" dbus-run-session sh src/tests/linux_smoke.sh
       - uses: actions/upload-artifact@v7
         if: always()
@@ -57,3 +58,44 @@ jobs:
           path: |
             virtual-bill.exe
             dist/setup-*.exe
+  # A new number in VERSION becomes a release once it is on main.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          tag="v$(cat VERSION)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -qxF "$tag"; then
+            echo "$tag is already released"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Debian 12, so that the binary also starts on older distributions
+      - if: steps.version.outputs.new
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src debian:12 sh -ec '
+            apt-get update -q
+            apt-get install -yq --no-install-recommends gcc libc6-dev make pkg-config libgtk-3-dev fonts-dejavu-core
+            make test
+            make dist'
+      - if: steps.version.outputs.new
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n windows -D windows
+          cat > notes.md <<END
+          - **Windows 10 and 11:** \`setup-${TAG#v}.exe\`
+          - **Linux x86_64 (Debian 12, Ubuntu 22.10 or newer, GTK 3):** unpack \`virtual-bill-${TAG#v}-linux-x86_64.tar.gz\` and run \`./virtual-bill\`
+          END
+          gh release create "$TAG" windows/dist/setup-*.exe dist/*.tar.gz --target "$GITHUB_SHA" --title "Virtual Bill Printer ${TAG#v}" --notes-file notes.md --generate-notes

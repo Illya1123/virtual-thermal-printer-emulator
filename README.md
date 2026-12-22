@@ -24,7 +24,7 @@ Written in plain C, with Win32 on Windows and GTK 3 on Linux.
 
 ### Windows
 
-1. Run `setup-<version>.exe`, or build `virtual-bill.exe` yourself (see [Development](#development)). The setup can also open the Windows Firewall for other computers on the LAN. The IP address and port are shown at the top of the app.
+1. Run `setup-<version>.exe` from the [latest release](https://github.com/Illya1123/virtual-thermal-printer-emulator/releases/latest), or build `virtual-bill.exe` yourself (see [Development](#development)). The setup can also open the Windows Firewall for other computers on the LAN. The IP address and port are shown at the top of the app.
 2. Open *Printer properties → Ports → Add Port → Standard TCP/IP Port → New Port*.
    - IP: `127.0.0.1` when printing from the same computer, otherwise the address shown in the app.
    - If Windows asks for a device type, choose *Generic Network Card*.
@@ -38,6 +38,15 @@ New-NetFirewallRule -DisplayName "Virtual Bill" -Direction Inbound -Protocol TCP
 ```
 
 ### Linux
+
+Download `virtual-bill-<version>-linux-x86_64.tar.gz` from the [latest release](https://github.com/Illya1123/virtual-thermal-printer-emulator/releases/latest). It needs GTK 3 and glibc 2.36 or newer (Debian 12, Ubuntu 22.10).
+
+```sh
+tar xf virtual-bill-*-linux-x86_64.tar.gz
+./virtual-bill-*/virtual-bill
+```
+
+Or build it yourself:
 
 ```sh
 sudo apt install gcc make pkg-config libgtk-3-dev   # Debian, Ubuntu
@@ -98,7 +107,7 @@ Windows needs MinGW-w64 gcc (`winget install BrechtSanders.WinLibs.POSIX.UCRT`),
 |---|---|---|
 | `build.bat` | `make` | builds the app |
 | `build.bat test` | `make test` | builds and runs the tests |
-| `build.bat setup` | | builds `dist\setup-<version>.exe`, the version is in `VERSION` |
+| `build.bat setup` | `make dist` | builds the release file in `dist/` |
 | `build\print-test.exe job.prn outdir 80` | `build/print-test job.prn outdir 80` | renders a captured print job to `.png`; paper `80`, `58` or `1` for labels |
 
 The code is a single translation unit; includes are relative to `src/`.
@@ -114,6 +123,8 @@ The code is a single translation unit; includes are relative to `src/`.
 | `tests/` | tests |
 | `third_party/qrcodegen/` | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, MIT |
 | `third_party/pdf417/` | symbol table of [pdf417-py](https://github.com/ihabunek/pdf417-py), MIT |
+
+To publish a release, change the number in `VERSION`. When that commit is on `main` and the tests pass, GitHub Actions creates the release with both files.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 

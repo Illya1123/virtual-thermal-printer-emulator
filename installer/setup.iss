@@ -30,6 +30,7 @@ Name: "firewall"; Description: "Allow printing from other computers on the &LAN 
 [Files]
 Source: "..\virtual-bill.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Virtual Bill Printer"; Filename: "{app}\virtual-bill.exe"
