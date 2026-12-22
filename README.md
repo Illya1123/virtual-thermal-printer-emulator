@@ -1,6 +1,8 @@
-# Virtual Bill Printer
+# Virtual Bill Printer: ESC/POS and TSPL thermal printer emulator
 
-A virtual receipt and label printer for Windows and Linux. It listens on TCP port 9100 like a real network printer and shows each bill on screen, so you can check receipts without using paper.
+[![build](https://github.com/Illya1123/virtual-thermal-printer-emulator/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Illya1123/virtual-thermal-printer-emulator/actions/workflows/build.yml)
+
+A virtual thermal printer for Windows and Linux. It listens on TCP port 9100 like a real network receipt or label printer and shows every bill on screen, so you can test a POS system, a printer driver or your own ESC/POS code without a printer and without paper.
 
 Written in plain C, with Win32 on Windows and GTK 3 on Linux.
 

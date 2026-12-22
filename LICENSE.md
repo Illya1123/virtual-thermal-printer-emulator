@@ -1,4 +1,4 @@
-Required Notice: Copyright 2026 Illya1123 (https://github.com/Illya1123/virtual_bill_printer)
+Required Notice: Copyright 2026 Illya1123 (https://github.com/Illya1123/virtual-thermal-printer-emulator)
 
 # PolyForm Noncommercial License 1.0.0
 
