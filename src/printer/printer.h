@@ -1,15 +1,13 @@
 #pragma once
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
+#include "platform/platform.h"
 #include <ctype.h>
 #include <limits.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <wchar.h>
 #include "third_party/qrcodegen/qrcodegen.h"
 
 // Not the usual macros: those evaluate twice, which breaks min(n, ReadByte(prn)).
@@ -25,6 +23,7 @@ static inline const WCHAR *T(const WCHAR *en, const WCHAR *vi) { return g_vietna
 #define MAX_BILL_ROWS 30000
 #define MAX_BILLS 100
 #define LINE_ROWS 192 // tallest text, 24 dots x8
+#define GLYPH_STRIDE 12 // widest character, 12 dots x8
 
 typedef struct Bill {
     struct Bill *next;
@@ -32,7 +31,7 @@ typedef struct Bill {
     int rows, capacity, number;
     int shown, lift; // rows out of the slot, then dp lifted after the cut
     BOOL open, dead; // dead: cleared by the user while still printing
-    SYSTEMTIME time;
+    time_t time;
     char ip[46];
 } Bill;
 
@@ -45,12 +44,7 @@ typedef struct {
     Bill *bill;
     int blankRows; // paper fed before the first ink
 
-    HDC dc;
-    HBITMAP cellBitmap;
-    BYTE *cellBits; // one glyph, 96x192, 12 bytes per row
-    HFONT font;
-    int fontKey;
-
+    GlyphCell *glyph;
     BYTE line[LINE_ROWS][ROW_BYTES]; // bottom aligned
     int x, lineWidth, lineHeight;
     WCHAR prevChar; // for combining marks

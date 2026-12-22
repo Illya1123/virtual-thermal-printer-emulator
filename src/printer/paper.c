@@ -3,12 +3,12 @@
 
 CRITICAL_SECTION g_billLock; // guards g_bills and everything in it
 Bill *g_bills;           // newest first
-HWND g_notifyWindow;
-volatile LONG g_notifyPending;
+static void (*g_onPaper)(void); // called from printer threads, once until g_paperPending is cleared
+static int g_paperPending;
 static int g_billCount;
 
 static void NotifyUi(void) {
-    if (g_notifyWindow && !InterlockedExchange(&g_notifyPending, 1)) PostMessageW(g_notifyWindow, WM_APP, 0, 0);
+    if (g_onPaper && !__atomic_exchange_n(&g_paperPending, 1, __ATOMIC_ACQ_REL)) g_onPaper();
 }
 
 static void FreeBill(Bill *b) { free(b->bits); free(b); }
@@ -63,7 +63,7 @@ static void FeedRows(Printer *prn, const BYTE *rows, int n) {
             b->rows = prn->blankRows;
             b->open = TRUE;
             b->number = ++g_billCount;
-            GetLocalTime(&b->time);
+            b->time = time(NULL);
             strcpy(b->ip, prn->ip);
             b->next = g_bills;
             g_bills = prn->bill = b;

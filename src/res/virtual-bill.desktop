@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Virtual Bill Printer
+Comment=Virtual receipt printer on TCP port 9100
+Exec=virtual-bill
+Icon=printer
+Terminal=false
+Categories=Utility;

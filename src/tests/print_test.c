@@ -1,6 +1,5 @@
 // Sends jobs over TCP and checks the resulting bills. Run with: build.bat test
 #include "core/modules.h"
-#include "core/view.c"
 #undef NDEBUG
 #include <assert.h>
 
@@ -8,7 +7,11 @@ static int g_testPort = 9199;
 static SOCKET ConnectPrinter(void) {
     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(g_testPort)};
+#ifdef _WIN32
     DWORD to = 3000;
+#else
+    struct timeval to = {3, 0};
+#endif
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&to, sizeof to);
     assert(!connect(s, (struct sockaddr *)&a, sizeof a));
@@ -25,14 +28,14 @@ static void FinishJob(SOCKET s) {
 }
 
 static void SaveBmp(const Bill *b, const char *path) {
-    struct { BITMAPINFOHEADER h; RGBQUAD c[2]; } bi = {
-        {sizeof(BITMAPINFOHEADER), PAPER_DOTS, -b->rows, 1, 1}, {{255, 255, 255, 0}, {0, 0, 0, 0}}};
-    BITMAPFILEHEADER f = {0x4D42, sizeof f + sizeof bi + b->rows * ROW_BYTES, 0, 0, sizeof f + sizeof bi};
+    int size = b->rows * ROW_BYTES;
+    int head[13] = {62 + size, 0, 62, 40, PAPER_DOTS, -b->rows, 1 | 1 << 16, 0, size};
     FILE *o = fopen(path, "wb");
     assert(o);
-    fwrite(&f, sizeof f, 1, o);
-    fwrite(&bi, sizeof bi, 1, o);
-    fwrite(b->bits, ROW_BYTES, b->rows, o);
+    fwrite("BM", 2, 1, o);
+    fwrite(head, sizeof head, 1, o);
+    fwrite("\xff\xff\xff\0\0\0\0\0", 8, 1, o); // white, black
+    fwrite(b->bits, 1, size, o);
     fclose(o);
 }
 
@@ -52,7 +55,7 @@ int main(int argc, char **argv) {
             char path[600];
             snprintf(path, sizeof path, "%s/bill%d.bmp", argv[2], b->number);
             SaveBmp(b, path);
-            printf("%s %d hang\n", path, b->rows);
+            printf("%s %d rows\n", path, b->rows);
         }
         return 0;
     }
@@ -124,10 +127,10 @@ int main(int argc, char **argv) {
     for (Bill *b = g_bills; b; b = b->next) assert(b->shown == b->rows && b->lift == LIFT_FULL);
 
     // profiles
-    WCHAR ini[MAX_PATH], err[200];
-    GetFullPathNameW(L"build\\test-profiles.ini", MAX_PATH, ini, NULL);
-    DeleteFileW(ini);
-    assert(InitProfiles(ini));
+    const char *ini = "build/test-profiles.ini";
+    WCHAR err[200];
+    remove(ini);
+    assert(OpenSettings(ini));
     Profile own = {0, 9197, L"  Bếp & \"quầy\" ế  "}, clone, loaded;
     assert(SaveProfile(&own, NULL, err, 200) && own.slot == 1);
     assert(LoadProfile(1, &loaded) && loaded.port == 9197 && !wcscmp(loaded.name, L"Bếp & \"quầy\" ế"));
@@ -155,7 +158,7 @@ int main(int argc, char **argv) {
     FinishJob(s);
     assert(g_bills->rows == 30);
     assert(DeleteProfile(2) && !LoadProfile(2, &loaded));
-    DeleteFileW(ini);
+    remove(ini);
 
     srand(1); // garbage must not crash it
     for (int k = 0; k < 200; k++) {

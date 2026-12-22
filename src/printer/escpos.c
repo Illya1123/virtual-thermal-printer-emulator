@@ -28,7 +28,6 @@ static int CodePageFromId(int n) {
 static void PrintText(Printer *prn, int c) {
     char s[4] = {(char)c};
     int n = 1;
-    WCHAR w[2];
     if (prn->codePage == CP_UTF8 && c >= 0xC0) {
         int need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
         while (n < need) {
@@ -37,7 +36,8 @@ static void PrintText(Printer *prn, int c) {
             s[n++] = (char)c;
         }
     }
-    PutChar(prn, MultiByteToWideChar(prn->codePage, 0, s, n, w, 2) == 1 ? w[0] : L'?');
+    WCHAR w = DecodeChar(prn->codePage, s, n);
+    PutChar(prn, w ? w : L'?');
 }
 
 static void EscCommand(Printer *prn) {

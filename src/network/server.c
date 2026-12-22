@@ -3,15 +3,11 @@
 
 static SOCKET g_listenSocket = INVALID_SOCKET;
 
-static DWORD WINAPI ClientThread(void *arg) {
+static void ClientThread(void *arg) {
     Printer *prn = arg;
-    struct { BITMAPINFOHEADER h; RGBQUAD c[2]; } bi = {
-        {sizeof(BITMAPINFOHEADER), 96, -LINE_ROWS, 1, 1}, {{255, 255, 255, 0}, {0, 0, 0, 0}}};
-    prn->dc = CreateCompatibleDC(NULL);
-    prn->cellBitmap = CreateDIBSection(prn->dc, (BITMAPINFO *)&bi, DIB_RGB_COLORS, (void **)&prn->cellBits, NULL, 0);
-    HGDIOBJ old = SelectObject(prn->dc, prn->cellBitmap);
+    prn->glyph = OpenGlyphCell();
     ResetPrinter(prn);
-    if (prn->cellBits && !setjmp(prn->eof))
+    if (prn->glyph && !setjmp(prn->eof))
         for (;;) {
             int c = ReadByte(prn);
             switch (c) {
@@ -26,24 +22,22 @@ static DWORD WINAPI ClientThread(void *arg) {
         }
     CutPaper(prn); // closing the connection ends the bill, cut or not
     closesocket(prn->sock);
-    SelectObject(prn->dc, old);
-    DeleteDC(prn->dc);
-    DeleteObject(prn->cellBitmap);
-    if (prn->font) DeleteObject(prn->font);
+    if (prn->glyph) CloseGlyphCell(prn->glyph);
     free(prn->graphic);
     free(prn);
-    return 0;
 }
 
-static DWORD WINAPI AcceptThread(void *arg) {
-    SOCKET ls = (SOCKET)arg;
+static void AcceptThread(void *arg) {
+    SOCKET ls = (SOCKET)(intptr_t)arg;
     for (;;) {
         struct sockaddr_in a;
-        int len = sizeof a, on = 1;
+        socklen_t len = sizeof a;
+        int on = 1;
         SOCKET s = accept(ls, (struct sockaddr *)&a, &len);
         if (s == INVALID_SOCKET) {
-            if (g_listenSocket != ls) return 0; // moved to another port
-            Sleep(100);
+            if (g_listenSocket != ls) return; // moved to another port
+            struct timespec pause = {0, 100000000};
+            nanosleep(&pause, NULL);
             continue;
         }
         Printer *prn = calloc(1, sizeof *prn);
@@ -51,8 +45,7 @@ static DWORD WINAPI AcceptThread(void *arg) {
         setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (char *)&on, sizeof on);
         prn->sock = s;
         inet_ntop(AF_INET, &a.sin_addr, prn->ip, sizeof prn->ip);
-        HANDLE t = CreateThread(NULL, 0, ClientThread, prn, 0, NULL);
-        if (t) CloseHandle(t); else { closesocket(s); free(prn); }
+        if (!StartThread(ClientThread, prn)) { closesocket(s); free(prn); }
     }
 }
 
@@ -60,10 +53,10 @@ static int OpenListener(int port, SOCKET *out) {
     int on = 1;
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s == INVALID_SOCKET) return WSAGetLastError();
-    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on);
+    if (s == INVALID_SOCKET) return SocketError();
+    setsockopt(s, SOL_SOCKET, PORT_OPTION, (char *)&on, sizeof on);
     if (bind(s, (struct sockaddr *)&a, sizeof a) || listen(s, SOMAXCONN)) {
-        int e = WSAGetLastError();
+        int e = SocketError();
         closesocket(s);
         return e;
     }
@@ -71,7 +64,7 @@ static int OpenListener(int port, SOCKET *out) {
     return 0;
 }
 
-// These return 0 or a Winsock error.
+// These return 0 or a socket error.
 static int ProbePort(int port) {
     SOCKET s;
     int e = OpenListener(port, &s);
@@ -85,20 +78,24 @@ static int ListenOn(int port) {
     int e = OpenListener(port, &s);
     if (e) return e;
     g_listenSocket = s;
-    if (old != INVALID_SOCKET) closesocket(old);
-    HANDLE t = CreateThread(NULL, 0, AcceptThread, (void *)s, 0, NULL);
-    if (!t) {
+    if (old != INVALID_SOCKET) {
+        shutdown(old, SD_BOTH); // wakes accept() on Linux
+        closesocket(old);
+    }
+    if (!StartThread(AcceptThread, (void *)(intptr_t)s)) {
         closesocket(s);
         g_listenSocket = INVALID_SOCKET;
-        return WSAENOBUFS;
+        return -1;
     }
-    CloseHandle(t);
     return 0;
 }
 
 int StartServer(int port) {
-    WSADATA wd;
     InitializeCriticalSection(&g_billLock);
+#ifdef _WIN32
+    WSADATA wd;
     int e = WSAStartup(MAKEWORD(2, 2), &wd);
-    return e ? e : ListenOn(port);
+    if (e) return e;
+#endif
+    return ListenOn(port);
 }

@@ -1,5 +1,6 @@
 @echo off
 rem   build.bat        build virtual-bill.exe
+rem   build.bat setup  also builds dist\setup-VERSION.exe (needs Inno Setup 6)
 rem   build.bat test   runs the tests (ports 9197-9199)
 setlocal
 cd /d "%~dp0"
@@ -16,5 +17,11 @@ rem an empty default-manifest.o (found via -B) replaces the MinGW one, which cla
 type nul > build\empty.c
 gcc -c build/empty.c -o build/default-manifest.o || exit /b 1
 windres -c 65001 -Isrc/res src/res/app.rc -O coff -o build/app.res || exit /b 1
-gcc %CF% -Bbuild -municode -mwindows -o virtual-bill.exe src/core/main.c build/app.res %LIBS% || exit /b 1
+gcc %CF% -Bbuild -municode -mwindows -o virtual-bill.exe src/platform/win32/main.c build/app.res %LIBS% || exit /b 1
 echo OK: virtual-bill.exe
+if /i not "%~1"=="setup" exit /b
+set ISCC=
+for %%D in ("%ProgramFiles(x86)%\Inno Setup 6" "%ProgramFiles%\Inno Setup 6" "%LOCALAPPDATA%\Programs\Inno Setup 6") do if exist "%%~D\ISCC.exe" set "ISCC=%%~D\ISCC.exe"
+if not defined ISCC (echo [!] Inno Setup not found. Install: winget install JRSoftware.InnoSetup & exit /b 1)
+"%ISCC%" /Q installer\setup.iss || exit /b 1
+for /f %%V in (VERSION) do echo OK: dist\setup-%%V.exe

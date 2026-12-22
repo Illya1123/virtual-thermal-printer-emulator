@@ -10,61 +10,48 @@ typedef struct {
     WCHAR name[NAME_CHARS];
 } Profile;
 
-static WCHAR g_iniPath[MAX_PATH];
-static HANDLE g_profileMutex; // several processes write the same ini
-
-static BOOL InitProfiles(const WCHAR *path) {
-    if (path) swprintf(g_iniPath, MAX_PATH, L"%ls", path);
-    else {
-        WCHAR dir[MAX_PATH - 20];
-        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, ARRAYSIZE(dir) - 14);
-        if (!n || n >= ARRAYSIZE(dir) - 14) return FALSE;
-        wcscat(dir, L"\\VirtualBill");
-        CreateDirectoryW(dir, NULL);
-        swprintf(g_iniPath, MAX_PATH, L"%ls\\profiles.ini", dir);
-    }
-    g_profileMutex = CreateMutexW(NULL, FALSE, L"Local\\VirtualBillProfiles");
-    // Without a UTF-16 BOM the ini API drops non-ANSI names
-    HANDLE f = CreateFileW(g_iniPath, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
-    if (f != INVALID_HANDLE_VALUE) {
-        DWORD written;
-        WriteFile(f, "\xFF\xFE", 2, &written, NULL);
-        CloseHandle(f);
-    }
-    return GetFileAttributesW(g_iniPath) != INVALID_FILE_ATTRIBUTES;
+static const WCHAR *Section(int slot, WCHAR out[12]) {
+    swprintf(out, 12, L"%d", slot);
+    return out;
 }
 
 static void LoadLanguage(void) {
     WCHAR s[8];
-    GetPrivateProfileStringW(L"app", L"language", L"en", s, 8, g_iniPath);
-    g_vietnamese = !lstrcmpiW(s, L"vi");
+    ReadSetting(L"app", L"language", L"en", s, 8);
+    g_vietnamese = SameText(s, L"vi");
 }
 
 static BOOL LoadProfile(int slot, Profile *profile) {
-    WCHAR section[12];
-    swprintf(section, 12, L"%d", slot);
+    WCHAR section[12], port[12];
     profile->slot = slot;
-    profile->port = GetPrivateProfileIntW(section, L"port", 0, g_iniPath);
-    GetPrivateProfileStringW(section, L"name", L"", profile->name, NAME_CHARS, g_iniPath);
+    ReadSetting(Section(slot, section), L"port", L"0", port, 12);
+    ReadSetting(section, L"name", L"", profile->name, NAME_CHARS);
+    profile->port = wcstol(port, NULL, 10);
     return profile->port > 0 && profile->port < 65536 && profile->name[0];
 }
 
 static BOOL WriteProfile(const Profile *profile) {
-    WCHAR section[12], port[12], name[NAME_CHARS + 2];
-    swprintf(section, 12, L"%d", profile->slot);
+    WCHAR section[12], port[12];
     swprintf(port, 12, L"%d", profile->port);
-    swprintf(name, NAME_CHARS + 2, L"\"%ls\"", profile->name); // the ini API strips one pair of quotes
-    return WritePrivateProfileStringW(section, L"name", name, g_iniPath) &&
-           WritePrivateProfileStringW(section, L"port", port, g_iniPath);
+    return WriteSetting(Section(profile->slot, section), L"name", profile->name) && WriteSetting(section, L"port", port);
 }
 
 static BOOL DeleteProfile(int slot) {
     WCHAR section[12];
-    swprintf(section, 12, L"%d", slot);
-    WaitForSingleObject(g_profileMutex, INFINITE);
-    BOOL ok = WritePrivateProfileStringW(section, NULL, NULL, g_iniPath);
-    ReleaseMutex(g_profileMutex);
+    LockSettings();
+    BOOL ok = WriteSetting(Section(slot, section), NULL, NULL);
+    UnlockSettings();
     return ok;
+}
+
+static const WCHAR *ProfileDialogTitle(const Profile *profile) {
+    return profile->slot ? T(L"Name and port", L"Đổi tên và cổng") : T(L"Clone printer", L"Nhân bản máy in");
+}
+
+static void PortErrorText(int port, int error, WCHAR *out, int chars) {
+    if (PORT_IN_USE(error))
+        swprintf(out, chars, T(L"✖ Port %d is in use by another program", L"✖ Cổng %d đang bị phần mềm khác dùng"), port);
+    else swprintf(out, chars, T(L"✖ Could not open port %d (error %d)", L"✖ Không mở được cổng %d (lỗi %d)"), port, error);
 }
 
 static void TrimName(WCHAR *s) {
@@ -77,7 +64,7 @@ static void TrimName(WCHAR *s) {
 static BOOL FindConflict(const Profile *profile, BOOL checkName, Profile *other) {
     for (int slot = 1; slot <= MAX_PROFILES; slot++)
         if (slot != profile->slot && LoadProfile(slot, other) &&
-            (other->port == profile->port || (checkName && !lstrcmpiW(other->name, profile->name)))) return TRUE;
+            (other->port == profile->port || (checkName && SameText(other->name, profile->name)))) return TRUE;
     return FALSE;
 }
 
@@ -92,7 +79,7 @@ static void SuggestClone(const Profile *source, Profile *clone) {
         swprintf(clone->name, NAME_CHARS, L"%.40ls (%d)", source->name, n);
         BOOL used = FALSE;
         for (int slot = 1; slot <= MAX_PROFILES; slot++)
-            used |= LoadProfile(slot, &other) && !lstrcmpiW(other.name, clone->name);
+            used |= LoadProfile(slot, &other) && SameText(other.name, clone->name);
         if (!used) break;
     }
 }
@@ -104,7 +91,7 @@ static BOOL SaveProfile(Profile *profile, const Profile *own, WCHAR *error, int 
     BOOL ok = FALSE, moved = FALSE;
     int e = 0;
     TrimName(profile->name);
-    WaitForSingleObject(g_profileMutex, INFINITE);
+    LockSettings();
     BOOL isOwn = own && profile->slot == own->slot;
     if (!profile->name[0]) swprintf(error, errorChars, T(L"Enter a printer name.", L"Hãy nhập tên máy in."));
     else if (profile->port < 1 || profile->port > 65535) swprintf(error, errorChars, T(L"Port must be between 1 and 65535.", L"Cổng phải từ 1 đến 65535."));
@@ -113,7 +100,7 @@ static BOOL SaveProfile(Profile *profile, const Profile *own, WCHAR *error, int 
             swprintf(error, errorChars, T(L"Port %d already belongs to \"%ls\". Choose another port.", L"Cổng %d đã thuộc máy in \"%ls\". Hãy chọn cổng khác."), other.port, other.name);
         else swprintf(error, errorChars, T(L"A printer named \"%ls\" already exists. Choose another name.", L"Đã có máy in tên \"%ls\". Hãy đặt tên khác."), other.name);
     } else if (isOwn ? (moved = profile->port != own->port) && (e = ListenOn(profile->port)) : (e = ProbePort(profile->port)))
-        swprintf(error, errorChars, T(L"Port %d is in use by another program (error %d).", L"Cổng %d đang bị phần mềm khác dùng (lỗi %d)."), profile->port, e);
+        PortErrorText(profile->port, e, error, errorChars);
     else {
         int slot = profile->slot;
         for (int i = 1; !slot && i <= MAX_PROFILES; i++) if (!LoadProfile(i, &other)) slot = i;
@@ -123,11 +110,11 @@ static BOOL SaveProfile(Profile *profile, const Profile *own, WCHAR *error, int 
             saved.slot = slot;
             if ((ok = WriteProfile(&saved))) *profile = saved;
             else {
-                swprintf(error, errorChars, T(L"Could not save the settings (error %lu).", L"Không ghi được cấu hình (lỗi %lu)."), GetLastError());
+                swprintf(error, errorChars, T(L"Could not write the settings file.", L"Không ghi được file cấu hình."));
                 if (moved) ListenOn(own->port);
             }
         }
     }
-    ReleaseMutex(g_profileMutex);
+    UnlockSettings();
     return ok;
 }

@@ -17,5 +17,5 @@ static int ReadOptional(Printer *prn) {
     return c;
 }
 static void SkipBytes(Printer *prn, unsigned n) { while (n--) ReadByte(prn); }
-static void Reply(Printer *prn, const void *d, int n) { send(prn->sock, d, n, 0); }
+static void Reply(Printer *prn, const void *d, int n) { send(prn->sock, d, n, MSG_NOSIGNAL); }
 static void ReplyByte(Printer *prn, BYTE b) { Reply(prn, &b, 1); }

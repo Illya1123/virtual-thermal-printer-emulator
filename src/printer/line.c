@@ -43,22 +43,11 @@ static void CutPaper(Printer *prn) {
 
 static void DrawGlyph(Printer *prn, WCHAR c, int x0) {
     int cw = (prn->fontB ? 9 : 12) * prn->scaleX, ch = (prn->fontB ? 17 : 24) * prn->scaleY;
-    int key = cw << 16 | ch << 1 | prn->bold;
-    if (key != prn->fontKey) {
-        HFONT f = CreateFontW(ch, cw, 0, 0, prn->bold ? FW_BOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                              0, 0, NONANTIALIASED_QUALITY, FIXED_PITCH, L"Consolas");
-        SelectObject(prn->dc, f);
-        if (prn->font) DeleteObject(prn->font);
-        prn->font = f;
-        prn->fontKey = key;
-    }
-    PatBlt(prn->dc, 0, 0, 96, LINE_ROWS, WHITENESS);
-    TextOutW(prn->dc, 0, 0, &c, 1);
-    GdiFlush();
+    const BYTE *cell = DrawGlyphCell(prn->glyph, c, cw, ch, prn->bold);
     for (int y = 0; y < ch; y++) {
         BYTE *row = prn->line[LINE_ROWS - ch + y];
         for (int x = 0; x < cw; x++) {
-            int on = prn->cellBits[y * 12 + (x >> 3)] >> (7 - (x & 7)) & 1;
+            int on = cell[y * GLYPH_STRIDE + (x >> 3)] >> (7 - (x & 7)) & 1;
             if (prn->underline && y >= ch - prn->underline) on = 1;
             on ^= prn->reverse;
             int X = x0 + x;
@@ -73,10 +62,10 @@ static void DrawGlyph(Printer *prn, WCHAR c, int x0) {
 static void PutChar(Printer *prn, WCHAR c) {
     // CP1258 sends tone marks as separate bytes after the letter
     if (c >= 0x300 && c < 0x370 && prn->prevChar) {
-        WCHAR s[2] = {prn->prevChar, c}, o[4];
-        if (NormalizeString(NormalizationC, s, 2, o, 4) == 1) {
-            prn->prevChar = o[0];
-            DrawGlyph(prn, o[0], prn->prevX);
+        WCHAR composed = ComposeChar(prn->prevChar, c);
+        if (composed) {
+            prn->prevChar = composed;
+            DrawGlyph(prn, composed, prn->prevX);
         }
         return;
     }
