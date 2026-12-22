@@ -6,15 +6,17 @@ permissions:
   contents: read
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    # LINUX_RUNNER: label of a self-hosted runner, only for pushes. Its image has the packages installed.
+    runs-on: ${{ github.event_name == 'push' && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev xvfb xauth dbus-x11 xdotool imagemagick netcat-openbsd fonts-dejavu-core adwaita-icon-theme
+      - uses: actions/checkout@v7
+      - if: runner.environment == 'github-hosted'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev xvfb xauth dbus-x11 xdotool imagemagick netcat-openbsd fonts-dejavu-core adwaita-icon-theme
       - run: make virtual-bill build/print-test
       - run: make test
       - run: xvfb-run -s "-screen 0 1400x900x24" dbus-run-session sh src/tests/linux_smoke.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: linux
@@ -25,7 +27,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: .\build.bat test
         shell: cmd
       - run: if not exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" choco install innosetup -y --no-progress
@@ -49,7 +51,7 @@ jobs:
           Start-Sleep 2
           if (Test-Path "$dir\virtual-bill.exe") { throw 'not removed' }
           if (Get-NetFirewallRule -DisplayName 'Virtual Bill Printer' -ErrorAction SilentlyContinue) { throw 'firewall rule left behind' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
