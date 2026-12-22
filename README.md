@@ -89,7 +89,7 @@ For TCVN3 text, select code page 30 (`ESC t 30`), or 31 for the capital letter f
 
 A finished bill is cut and lifted off the printer. If it is taller than the window, the view scrolls up to its first line.
 
-The newest bill is next to the printer, older ones are above it. Scroll with the wheel, by dragging, or with the arrow keys. Widen the window to zoom in.
+The newest bill is next to the printer, older ones are above it. Scroll with the wheel, by dragging, or with the arrow keys. Drag a corner of the window to zoom; it keeps the shape of a phone and cannot be maximized.
 
 A bill ends when the paper is cut or the connection closes. The last 100 bills are kept in memory and are lost when the window closes.
 

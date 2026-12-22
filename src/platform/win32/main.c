@@ -165,6 +165,23 @@ static void DrawBarButton(const DRAWITEMSTRUCT *d) {
     DrawTextW(d->hDC, d->CtlID == ID_MENU ? L"⋮" : T(ClearAll), -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
 }
 
+static int WorkHeight(HWND w) {
+    MONITORINFO mi = {.cbSize = sizeof mi};
+    GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi);
+    return mi.rcWork.bottom - mi.rcWork.top;
+}
+
+// The window is always twice as high as wide, like a phone. The side that is not dragged stays in place.
+static void KeepPhoneShape(HWND w, int edge, RECT *r) {
+    int most = WorkHeight(w), least = min(Scale(640), most), height = r->bottom - r->top;
+    if (edge == WMSZ_LEFT || edge == WMSZ_RIGHT) height = 2 * (r->right - r->left);
+    height = max(least, min(most, height)) & ~1;
+    if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT) r->top = r->bottom - height;
+    else r->bottom = r->top + height;
+    if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT) r->left = r->right - height / 2;
+    else r->right = r->left + height / 2;
+}
+
 static LRESULT CALLBACK WindowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     int page = SlotY() - Scale(BAR);
     switch (m) {
@@ -188,9 +205,19 @@ static LRESULT CALLBACK WindowProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         ClampScroll();
         Redraw();
         return 0;
-    case WM_GETMINMAXINFO:
-        ((MINMAXINFO *)lp)->ptMinTrackSize = (POINT){Scale(320), Scale(420)};
+    case WM_SIZING: KeepPhoneShape(w, (int)wp, (RECT *)lp); return TRUE;
+    case WM_WINDOWPOSCHANGING: { // sizes set by other programs, such as window managers
+        WINDOWPOS *p = (WINDOWPOS *)lp;
+        if (p->flags & SWP_NOSIZE || IsIconic(w)) break;
+        RECT r = {0, 0, p->cx, p->cy};
+        KeepPhoneShape(w, WMSZ_BOTTOM, &r);
+        p->cx = r.right;
+        p->cy = r.bottom;
         return 0;
+    }
+    case WM_SYSCOMMAND:
+        if ((wp & 0xFFF0) == SC_MAXIMIZE) return 0;
+        break;
     case WM_MOUSEWHEEL: ScrollBy(GET_WHEEL_DELTA_WPARAM(wp) * Scale(90) / 120); Redraw(); return 0;
     case WM_LBUTTONDOWN: SetFocus(w); SetCapture(w); g_dragY = GET_Y_LPARAM(lp); return 0;
     case WM_MOUSEMOVE:
@@ -259,9 +286,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show) {
     RegisterClassW(&wc);
     RECT wa;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-    int h = min(Scale(900), wa.bottom - wa.top), wd = Scale(450);
+    int h = min(Scale(900), wa.bottom - wa.top), wd = h / 2;
     int columns = max(1, (wa.right - wa.left) / wd), column = (slot - 1) % columns; // right to left, side by side
-    g_window = CreateWindowExW(0, className, g_profile.name, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+    g_window = CreateWindowExW(0, className, g_profile.name, (WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX) | WS_CLIPCHILDREN,
                                wa.right - wd * (column + 1), wa.top + (wa.bottom - wa.top - h) / 2, wd, h,
                                NULL, NULL, hi, NULL);
     g_clearButton = CreateWindowW(L"BUTTON", L"Clear all", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
@@ -273,6 +300,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show) {
     LoadOnTop();
     ApplyOnTop();
     ShowWindow(g_window, show);
+    if (IsZoomed(g_window)) ShowWindow(g_window, SW_RESTORE); // started from a "maximized" shortcut
     g_onPaper = OnPaper;
     OnPaper(); // jobs may have arrived before the window existed
     MSG msg;

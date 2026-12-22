@@ -243,6 +243,13 @@ static gboolean OnPointer(GtkWidget *w, GdkEvent *e, gpointer data) {
     return TRUE;
 }
 
+static gboolean OnWindowState(GtkWidget *w, GdkEventWindowState *e, gpointer data) {
+    (void)data;
+    if (e->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) gtk_window_unmaximize(GTK_WINDOW(w));
+    if (e->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) gtk_window_unfullscreen(GTK_WINDOW(w));
+    return FALSE;
+}
+
 static void OnClear(void) { ClearBills(); gtk_widget_queue_draw(g_area); }
 
 static GtkWidget *AddBarButton(GtkWidget *overlay, const char *text, int width, int right, GCallback clicked) {
@@ -272,10 +279,19 @@ static void OnActivate(GtkApplication *app, gpointer data) {
     g_window = gtk_application_window_new(app);
     g_signal_connect(g_window, "destroy", G_CALLBACK(gtk_widget_destroyed), &g_window);
     g_signal_connect(g_window, "key-press-event", G_CALLBACK(OnKey), NULL);
-    gtk_window_set_default_size(GTK_WINDOW(g_window), 434, 820);
+    g_signal_connect(g_window, "window-state-event", G_CALLBACK(OnWindowState), NULL);
+    GdkRectangle work = {0, 0, 0, 900};
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *monitor = gdk_display_get_primary_monitor(display);
+    if (!monitor) monitor = gdk_display_get_monitor(display, 0);
+    if (monitor) gdk_monitor_get_workarea(monitor, &work);
+    int height = max(640, min(860, work.height - 40)); // 40 for the title bar
+    GdkGeometry shape = {.min_width = 320, .min_height = 640, .min_aspect = 0.5, .max_aspect = 0.5}; // like a phone
+    gtk_window_set_geometry_hints(GTK_WINDOW(g_window), NULL, &shape, GDK_HINT_MIN_SIZE | GDK_HINT_ASPECT);
+    gtk_window_set_default_size(GTK_WINDOW(g_window), height / 2, height);
     GtkWidget *overlay = gtk_overlay_new();
     g_area = gtk_drawing_area_new();
-    gtk_widget_set_size_request(g_area, 320, 420);
+    gtk_widget_set_size_request(g_area, 320, 640);
     gtk_widget_add_events(g_area, GDK_BUTTON_PRESS_MASK | GDK_BUTTON1_MOTION_MASK | GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK);
     g_signal_connect(g_area, "draw", G_CALLBACK(OnDraw), NULL);
     g_signal_connect(g_area, "button-press-event", G_CALLBACK(OnPointer), NULL);
