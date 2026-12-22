@@ -1,0 +1,10 @@
+#!/bin/sh
+# Conventional Commits, one short line: feat(printer): add PDF417
+first=$(head -n 1 "$1")
+case $first in Merge\ *|Revert\ *|fixup!*|squash!*) exit 0 ;; esac
+if ! printf '%s\n' "$first" | grep -qE '^(feat|fix|docs|refactor|perf|test|build|ci|chore|style)(\([a-z0-9-]+\))?!?: [^ ].*[^.]$' || [ ${#first} -gt 72 ]; then
+    echo "Bad commit message: $first" >&2
+    echo "Use 'type(scope): summary', 72 characters at most, no trailing period." >&2
+    echo "Types: feat fix docs refactor perf test build ci chore style" >&2
+    exit 1
+fi
