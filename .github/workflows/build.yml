@@ -1,0 +1,57 @@
+name: build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev xvfb xauth dbus-x11 xdotool imagemagick netcat-openbsd fonts-dejavu-core adwaita-icon-theme
+      - run: make virtual-bill build/print-test
+      - run: make test
+      - run: xvfb-run -s "-screen 0 1400x900x24" dbus-run-session sh src/tests/linux_smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: |
+            virtual-bill
+            build/*.png
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: .\build.bat test
+        shell: cmd
+      - run: if not exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" choco install innosetup -y --no-progress
+        shell: cmd
+      - run: .\build.bat setup
+        shell: cmd
+      - name: install and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist\setup-*.exe).FullName
+          Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          $dir = "$env:ProgramFiles\Virtual Bill Printer"
+          if (!(Test-Path "$dir\virtual-bill.exe")) { throw 'not installed' }
+          if (!(Get-NetFirewallRule -DisplayName 'Virtual Bill Printer')) { throw 'no firewall rule' }
+          Start-Process "$dir\virtual-bill.exe"
+          Start-Sleep 3
+          $c = New-Object Net.Sockets.TcpClient '127.0.0.1', 9100
+          $c.Close()
+          Stop-Process -Name virtual-bill
+          Start-Process "$dir\unins000.exe" '/VERYSILENT' -Wait
+          Start-Sleep 2
+          if (Test-Path "$dir\virtual-bill.exe") { throw 'not removed' }
+          if (Get-NetFirewallRule -DisplayName 'Virtual Bill Printer' -ErrorAction SilentlyContinue) { throw 'firewall rule left behind' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            virtual-bill.exe
+            dist/setup-*.exe
