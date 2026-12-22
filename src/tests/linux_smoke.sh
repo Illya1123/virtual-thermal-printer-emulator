@@ -11,6 +11,10 @@ wait_for() { # port
     for _ in $(seq 50); do ss -ltn | grep -q ":$1 " && return; sleep 0.1; done
     echo "port $1 is not open"; exit 1
 }
+wait_count() { # processes, one that hands over needs a moment to exit
+    for _ in $(seq 50); do [ "$(pgrep -cx virtual-bill)" = "$1" ] && return; sleep 0.1; done
+    echo "expected $1 processes"; pgrep -ax virtual-bill; exit 1
+}
 job() { printf '\033@\033a\001\035!\021COFFEE HOUSE\n\035!\000\033t\0641258: Ph\362\n\033a\000Espresso            5.00\n\035k\111\010{BINV-12\035(k\003\0001C\006\035(k\010\0001P0hello\035(k\003\0001Q0\n\035VB\020'; }
 
 ./virtual-bill &
@@ -29,7 +33,7 @@ import -window "$two" build/linux-kitchen.png
 [ "$(identify -format %w "$HOME/Pictures/Virtual Bill/Bếp/"*.png)" = 416 ]
 
 ./virtual-bill # everything is open already, must hand over and exit
-[ "$(pgrep -cx virtual-bill)" = 2 ]
+wait_count 2
 
 # clone through the menu: the menu button is 28px from the right edge
 eval "$(xdotool getwindowgeometry --shell "$one")"
@@ -41,7 +45,7 @@ sleep 1
 import -window root build/linux-clone.png
 xdotool key Return
 wait_for 9102
-[ "$(pgrep -cx virtual-bill)" = 3 ]
+wait_count 3
 
 # the language changes in open windows
 sed -i 's/^\[app\]$/[app]\nlanguage=vi/' "$XDG_CONFIG_HOME/virtual-bill/profiles.ini"
