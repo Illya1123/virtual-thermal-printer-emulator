@@ -6,3 +6,6 @@
 #define IDC_PORT_LABEL 105
 #define IDC_PAPER 106
 #define IDC_PAPER_LABEL 107
+#define IDC_ALLOW 108
+#define IDC_ALLOW_LABEL 109
+#define IDC_USB 110

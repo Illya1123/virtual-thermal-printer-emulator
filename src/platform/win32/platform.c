@@ -1,4 +1,5 @@
 #include "printer/printer.h"
+#include <iphlpapi.h>
 #include <process.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -136,3 +137,83 @@ static void ShowPictures(const WCHAR *folder) {
     WCHAR dir[MAX_PATH];
     if (PicturePath(folder, dir)) ShellExecuteW(NULL, L"open", dir, NULL, NULL, SW_SHOWNORMAL);
 }
+
+static BOOL SocketPair(SOCKET pair[2]) {
+    struct sockaddr_in a = {.sin_family = AF_INET}, from, own;
+    int len = sizeof a, fromLen = sizeof from, ownLen = sizeof own;
+    u_long on = 1;
+    SOCKET ls = socket(AF_INET, SOCK_STREAM, 0);
+    pair[0] = socket(AF_INET, SOCK_STREAM, 0);
+    pair[1] = INVALID_SOCKET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (!bind(ls, (struct sockaddr *)&a, sizeof a) && !getsockname(ls, (struct sockaddr *)&a, &len) && !listen(ls, 1) &&
+        !connect(pair[0], (struct sockaddr *)&a, sizeof a) && !getsockname(pair[0], (struct sockaddr *)&own, &ownLen))
+        pair[1] = accept(ls, (struct sockaddr *)&from, &fromLen);
+    closesocket(ls);
+    if (pair[1] != INVALID_SOCKET && from.sin_port == own.sin_port && !ioctlsocket(pair[0], FIONBIO, &on)) return TRUE;
+    closesocket(pair[0]); // failed, or another program was faster
+    if (pair[1] != INVALID_SOCKET) closesocket(pair[1]);
+    return FALSE;
+}
+
+static DWORD SpoolerProcess(void) {
+    SERVICE_STATUS_PROCESS status = {0};
+    DWORD size;
+    SC_HANDLE manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    SC_HANDLE service = manager ? OpenServiceW(manager, L"Spooler", SERVICE_QUERY_STATUS) : NULL;
+    if (service) {
+        QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, (BYTE *)&status, sizeof status, &size);
+        CloseServiceHandle(service);
+    }
+    if (manager) CloseServiceHandle(manager);
+    return status.dwProcessId;
+}
+
+static BOOL IsDriverConnection(const struct sockaddr_in *peer, const struct sockaddr_in *local) {
+    DWORD size = 0, spooler = SpoolerProcess();
+    MIB_TCPTABLE_OWNER_PID *table = NULL;
+    BOOL found = FALSE;
+    while (spooler && GetExtendedTcpTable(table, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) == ERROR_INSUFFICIENT_BUFFER) {
+        size += 4096; // it may grow meanwhile
+        free(table);
+        if (!(table = malloc(size))) return FALSE;
+    }
+    for (DWORD i = 0; table && i < table->dwNumEntries; i++) {
+        const MIB_TCPROW_OWNER_PID *r = &table->table[i];
+        found |= r->dwOwningPid == spooler && r->dwLocalAddr == peer->sin_addr.s_addr && (WORD)r->dwLocalPort == peer->sin_port &&
+                 r->dwRemoteAddr == local->sin_addr.s_addr && (WORD)r->dwRemotePort == local->sin_port;
+    }
+    free(table);
+    return found;
+}
+
+// usbip-win2, https://github.com/vadimgrn/usbip-win2
+static BOOL UsbipPath(WCHAR out[MAX_PATH]) {
+    WCHAR *programs;
+    if (FAILED(SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, NULL, &programs))) return FALSE;
+    int n = swprintf(out, MAX_PATH, L"%ls\\USBip\\usbip.exe", programs);
+    CoTaskMemFree(programs);
+    return n > 0 && GetFileAttributesW(out) != INVALID_FILE_ATTRIBUTES;
+}
+
+static BOOL HasUsbDriver(void) {
+    WCHAR exe[MAX_PATH];
+    return UsbipPath(exe);
+}
+
+static BOOL AttachUsb(int port, const char *busId) {
+    WCHAR exe[MAX_PATH], cmd[MAX_PATH + 100];
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    if (!UsbipPath(exe)) return FALSE;
+    swprintf(cmd, MAX_PATH + 100, L"\"%ls\" -t %d attach -r 127.0.0.1 -b %hs --once", exe, port, busId);
+    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return FALSE;
+    if (WaitForSingleObject(pi.hProcess, 30000)) TerminateProcess(pi.hProcess, 1);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return !code;
+}
+
+static void OpenLink(const char *url) { ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL); }

@@ -135,6 +135,104 @@ static void TestLanguages(void) { // needs open settings
     assert(LoadLanguage() && !wcscmp(T(Cancel), L"Cancel"));
 }
 
+static BOOL Refused(void) {
+    char c;
+    SOCKET s = ConnectPrinter();
+    SEND(s, "\x10\x04\x01");
+    int n = recv(s, &c, 1, 0);
+    closesocket(s);
+    return n <= 0;
+}
+
+static void TestAllow(void) {
+    char bad[64];
+    unsigned net, mask;
+    assert(ParseRule("192.168.1.7/24", &net, &mask) == RULE_NET && net == inet_addr("192.168.1.0") && mask == inet_addr("255.255.255.0"));
+    assert(ParseRule("0.0.0.0/0", &net, &mask) == RULE_NET && !mask);
+    assert(ParseRule("POS-01", &net, &mask) == RULE_HOST && ParseRule("Driver", &net, &mask) == RULE_DRIVER);
+    assert(CheckRules(L"", bad) && CheckRules(L" 10.0.0.1; pos.local,driver ", bad));
+    assert(!CheckRules(L"10.0.0.1, 192.168.1.300", bad) && !strcmp(bad, "192.168.1.300"));
+    assert(!CheckRules(L"10.0.0.0/33", bad) && !CheckRules(L"10.0.0.0/", bad) && !CheckRules(L"m\u00e1y", bad));
+    static const struct { const WCHAR *list; BOOL refused; } cases[] = {
+        {L"", FALSE}, {L"127.0.0.1", FALSE}, {L"10.9.8.7, 127.0.0.0/8", FALSE}, {L"localhost", FALSE},
+        {L"10.9.8.7", TRUE}, {L"10.0.0.0/8", TRUE}, {L"driver", TRUE}}; // this test is not the spooler
+    for (int i = 0; i < (int)ARRAYSIZE(cases); i++) {
+        wcscpy(g_profile.allow, cases[i].list);
+        g_blockedIp[0] = 0;
+        assert(Refused() == cases[i].refused && !strcmp(g_blockedIp, cases[i].refused ? "127.0.0.1" : ""));
+    }
+    g_profile.allow[0] = 0;
+}
+
+static void UsbSubmit(SOCKET s, unsigned seq, int in, int endpoint, const char *setup, const void *data, int n) {
+    BYTE h[48] = {0};
+    Put32(h, 1); Put32(h + 4, seq); Put32(h + 8, 1 << 16 | 1); Put32(h + 12, in); Put32(h + 16, endpoint); Put32(h + 24, n);
+    if (setup) memcpy(h + 40, setup, 8);
+    assert(SendAll(s, h, 48) && (in || SendAll(s, data, n)));
+}
+static int UsbResult(SOCKET s, unsigned seq, BYTE *data, int *length) { // returns the status
+    BYTE h[48];
+    assert(RecvAll(s, h, 48) && Get32(h + 4) == seq);
+    *length = Get32(h) == 3 ? Get32(h + 24) : 0;
+    if (data) assert(*length <= 256 && RecvAll(s, data, *length));
+    return Get32(h + 20);
+}
+
+static SOCKET ConnectUsb(void) {
+    int old = g_testPort;
+    g_testPort = USB_PORT(99);
+    SOCKET s = ConnectPrinter();
+    g_testPort = old;
+    return s;
+}
+
+static void TestUsb(void) {
+    static BYTE d[4096];
+    int n;
+    g_usbIdle = 300;
+    assert(OfferUsb(99));
+    SOCKET s = ConnectUsb();
+    SEND(s, "\x01\x11\x80\x05\0\0\0\0");
+    assert(RecvAll(s, d, 12 + 312 + 4) && d[3] == 5 && d[11] == 1 && d[12 + 312] == 7);
+    closesocket(s);
+    s = ConnectUsb();
+    memcpy(d, "\x01\x11\x80\x03\0\0\0\0" "1-1", 12);
+    memset(d + 12, 0, 28);
+    assert(SendAll(s, d, 40) && RecvAll(s, d, 320) && !Get32(d + 4) && !strcmp((char *)d + 264, "1-1"));
+    SOCKET second = ConnectUsb(); // it can only be plugged in once
+    memcpy(d, "\x01\x11\x80\x03\0\0\0\0" "1-1\0", 13);
+    assert(SendAll(second, d, 40) && RecvAll(second, d, 8) && Get32(d + 4));
+    closesocket(second);
+
+    UsbSubmit(s, 1, 1, 0, "\x80\x06\x00\x02\0\0\x09\0", NULL, 9);
+    assert(!UsbResult(s, 1, d, &n) && n == 9 && d[2] == 32);
+    UsbSubmit(s, 2, 1, 0, "\xa1\0\0\0\0\0\xff\0", NULL, 255);
+    assert(!UsbResult(s, 2, d, &n) && (d[0] << 8 | d[1]) == n && !memcmp(d + 2, "MFG:", 4));
+    UsbSubmit(s, 3, 1, 0, "\x80\x06\xee\x03\0\0\x12\0", NULL, 18);
+    assert(UsbResult(s, 3, d, &n) == -32);
+
+    TrimBills(0);
+    UsbSubmit(s, 4, 1, 2, NULL, NULL, 64); // reads wait for an answer
+    UsbSubmit(s, 5, 1, 2, NULL, NULL, 64);
+    UsbSubmit(s, 6, 0, 1, NULL, "\x1b@A\n\x10\x04\x01", 7);
+    int status = UsbResult(s, 6, NULL, &n);
+    assert(!status && n == 7);
+    assert(!UsbResult(s, 4, d, &n) && n == 1 && d[0] == 0x16);
+    BYTE unlink[48] = {0};
+    Put32(unlink, 2); Put32(unlink + 4, 7); Put32(unlink + 20, 5);
+    assert(SendAll(s, unlink, 48) && UsbResult(s, 7, NULL, &n) == -104);
+    memset(d, '\n', sizeof d); // more status requests than anyone reads
+    for (int i = 0; i < 1200; i++) memcpy(d + 3 * i, "\x10\x04\x01", 3);
+    for (int i = 8; i < 12; i++) { UsbSubmit(s, i, 0, 1, NULL, d, 3600); assert(!UsbResult(s, i, NULL, &n)); }
+    assert(g_bills && g_bills->open && !strcmp(g_bills->ip, "USB"));
+    unsigned start = TickCount();
+    while (g_bills->open) assert(TickCount() - start < 3000); // finished by the pause
+    assert(!g_bills->next && g_bills->rows == 30);
+    StopUsb();
+    assert(!RecvAll(s, d, 1));
+    closesocket(s);
+}
+
 static void Fuzz(void) {
     static char junk[4000];
     for (int k = 0; k < 200; k++) {
@@ -262,10 +360,16 @@ int main(int argc, char **argv) {
     WCHAR err[200];
     remove(ini);
     assert(OpenSettings(ini));
-    Profile own = {0, 9197, PAPER_80MM, L"  Bếp & \"quầy\" ế  "}, clone, loaded;
+    Profile own = {0, 9197, PAPER_80MM, L"  Bếp & \"quầy\" ế  ", L"", FALSE}, clone, loaded;
+    wcscpy(own.allow, L"10.0.0.1,300.1.1.1");
+    assert(!SaveProfile(&own, NULL, err, 200));
+    wcscpy(own.allow, L"10.0.0.1, POS-01");
+    own.usb = TRUE;
     assert(SaveProfile(&own, NULL, err, 200) && own.slot == 1);
     assert(LoadProfile(1, &loaded) && loaded.port == 9197 && !wcscmp(loaded.name, L"Bếp & \"quầy\" ế"));
+    assert(loaded.usb && !wcscmp(loaded.allow, L"10.0.0.1, POS-01"));
     SuggestClone(&own, &clone);
+    assert(!clone.usb && !wcscmp(clone.allow, own.allow));
     assert(clone.port == 9198 && wcscmp(clone.name, own.name));
     clone.port = 9197;
     assert(!SaveProfile(&clone, &own, err, 200)); // port of another profile
@@ -296,6 +400,8 @@ int main(int argc, char **argv) {
     TestLogos();
     TestLabels();
     TestPng();
+    TestAllow();
+    TestUsb();
     srand(1); // garbage must not crash it
     Fuzz();
     FuzzLabels();

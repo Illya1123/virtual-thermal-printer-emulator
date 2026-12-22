@@ -27,10 +27,23 @@ static void CloseApp(void);
 static void ApplyOnTop(void);               // g_onTop to the window
 static void RefreshWindow(void);            // title, buttons and contents
 
+#define USB_HELP "https://github.com/Illya1123/virtual-thermal-printer-emulator#usb"
+
+static void UseProfileUsb(void) { if (g_profile.usb) StartUsb(g_profile.slot); }
+
+static const WCHAR *UsbStatus(void) {
+    switch (g_usbState) {
+    case USB_PLUGGED: return T(UsbReady);
+    case USB_NO_DRIVER: return T(UsbNoDriver);
+    case USB_FAILED: return T(UsbFailed);
+    }
+    return L"";
+}
+
 // Returns TRUE if the window needs a repaint.
 static BOOL UpdateStatus(void) {
     WCHAR s[160];
-    char ip[46] = "127.0.0.1";
+    char ip[46] = "127.0.0.1", blocked[46] = "";
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(53)};
     socklen_t len = sizeof a;
     if (!g_autoSaveFailed) LoadAutoSave();
@@ -42,8 +55,16 @@ static BOOL UpdateStatus(void) {
     if (!connect(u, (struct sockaddr *)&a, sizeof a) && !getsockname(u, (struct sockaddr *)&a, &len))
         inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
     closesocket(u);
+    EnterCriticalSection(&g_billLock);
+    if (g_blockedIp[0] && TickCount() - g_blockedAt < 10000) strcpy(blocked, g_blockedIp);
+    LeaveCriticalSection(&g_billLock);
+    if (g_usbState == USB_NO_DRIVER && HasUsbDriver()) UseProfileUsb(); // installed meanwhile
     if (g_serverError) PortErrorText(g_profile.port, g_serverError, s, 160);
-    else swprintf(s, 160, T(Ready), ip, g_profile.port);
+    else if (blocked[0]) swprintf(s, 160, T(Blocked), blocked);
+    else {
+        int n = swprintf(s, 160, T(Ready), ip, g_profile.port);
+        swprintf(s + n, 160 - n, L"%ls", UsbStatus());
+    }
     if (!wcscmp(s, g_status)) return changed;
     wcscpy(g_status, s);
     return TRUE;
@@ -92,7 +113,15 @@ static void RunCommand(int cmd) {
         Profile edited = g_profile;
         if (EditProfile(&edited)) {
             if (edited.port != g_profile.port) g_serverError = 0;
+            BOOL usb = edited.usb != g_profile.usb;
+            EnterCriticalSection(&g_billLock);
             g_profile = edited;
+            LeaveCriticalSection(&g_billLock);
+            if (usb) {
+                StopUsb();
+                UseProfileUsb();
+                if (g_usbState == USB_NO_DRIVER && Confirm(T(UsbDriverQuestion))) OpenLink(USB_HELP);
+            }
         }
     } else if (cmd == CMD_DELETE) {
         WCHAR s[240];
@@ -134,7 +163,7 @@ static int OpenSavedProfiles(void) {
         if (!own) own = slot; else OpenProfile(slot);
     }
     if (!first) { // first run
-        Profile initial = {1, 9100, PAPER_80MM, L"Virtual Printer"};
+        Profile initial = {1, 9100, PAPER_80MM, L"Virtual Printer", L"", FALSE};
         WriteProfile(&initial);
         return 1;
     }

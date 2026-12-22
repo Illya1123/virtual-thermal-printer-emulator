@@ -41,6 +41,7 @@ typedef struct {
     BYTE inBuf[8192];
     int inLen, inPos;
     char ip[46];
+    BOOL usb;
     Bill *bill;
     int blankRows; // paper fed before the first ink
 
@@ -71,12 +72,15 @@ typedef struct {
 enum { PAPER_80MM = 80, PAPER_58MM = 58, PAPER_LABEL = 1 };
 #define MAX_PROFILES 32
 #define NAME_CHARS 48
+#define ALLOW_CHARS 200
 
 typedef struct {
     int slot; // settings section, 0 = not saved yet
     int port;
     int paper; // PAPER_...
     WCHAR name[NAME_CHARS];
+    WCHAR allow[ALLOW_CHARS]; // who may print, see network/allow.c
+    BOOL usb;                 // also plugged in as a USB printer
 } Profile;
 
 static Profile g_profile; // the printer of this process

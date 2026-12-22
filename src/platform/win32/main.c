@@ -2,6 +2,7 @@
 // virtual-bill.exe <n>    open printer n only
 #include "core/app.c"
 #include "res/resource.h"
+#include <commctrl.h>
 #include <windowsx.h>
 
 enum { ID_CLEAR = 1, ID_MENU };
@@ -70,6 +71,12 @@ static INT_PTR CALLBACK ProfileDialogProc(HWND d, UINT m, WPARAM wp, LPARAM lp) 
             SendDlgItemMessageW(d, IDC_PAPER, CB_ADDSTRING, 0, (LPARAM)PaperName(g_paperChoices[i]));
             if (g_paperChoices[i] == profile->paper) SendDlgItemMessageW(d, IDC_PAPER, CB_SETCURSEL, i, 0);
         }
+        SendDlgItemMessageW(d, IDC_ALLOW, EM_LIMITTEXT, ALLOW_CHARS - 1, 0);
+        SendDlgItemMessageW(d, IDC_ALLOW, EM_SETCUEBANNER, TRUE, (LPARAM)T(AllowHint));
+        SetDlgItemTextW(d, IDC_ALLOW_LABEL, T(AllowLabel));
+        SetDlgItemTextW(d, IDC_ALLOW, profile->allow);
+        SetDlgItemTextW(d, IDC_USB, T(UsbLabel));
+        CheckDlgButton(d, IDC_USB, profile->usb ? BST_CHECKED : BST_UNCHECKED);
         SetDlgItemTextW(d, IDOK, T(Save));
         SetDlgItemTextW(d, IDCANCEL, T(Cancel));
         SetDlgItemTextW(d, IDC_NAME, profile->name);
@@ -87,6 +94,8 @@ static INT_PTR CALLBACK ProfileDialogProc(HWND d, UINT m, WPARAM wp, LPARAM lp) 
             GetDlgItemTextW(d, IDC_NAME, edited.name, NAME_CHARS);
             edited.port = GetDlgItemInt(d, IDC_PORT, NULL, FALSE);
             edited.paper = g_paperChoices[max(0, (int)SendDlgItemMessageW(d, IDC_PAPER, CB_GETCURSEL, 0, 0))];
+            GetDlgItemTextW(d, IDC_ALLOW, edited.allow, ALLOW_CHARS);
+            edited.usb = IsDlgButtonChecked(d, IDC_USB) == BST_CHECKED;
             if (SaveProfile(&edited, &g_profile, error, 200)) {
                 *profile = edited;
                 EndDialog(d, IDOK);
@@ -280,6 +289,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show) {
     g_fontTitle = UiFont(20, FW_SEMIBOLD);
     g_fontSmall = UiFont(14, FW_NORMAL);
     g_serverError = StartServer(g_profile.port);
+    UseProfileUsb();
 
     WNDCLASSW wc = {.lpfnWndProc = WindowProc, .hInstance = hi, .lpszClassName = className,
                     .hCursor = LoadCursor(NULL, IDC_ARROW), .hIcon = LoadIcon(NULL, IDI_APPLICATION)};

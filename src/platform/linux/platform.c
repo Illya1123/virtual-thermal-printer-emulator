@@ -1,5 +1,6 @@
 #include "printer/printer.h"
 #include <fcntl.h>
+#include <pwd.h>
 #include <sys/file.h>
 
 static BOOL StartThread(void (*run)(void *), void *arg) {
@@ -178,3 +179,38 @@ static void ShowPictures(const WCHAR *folder) {
     if (uri) g_app_info_launch_default_for_uri(uri, NULL, NULL);
     g_free(uri); g_free(dir);
 }
+
+static BOOL SocketPair(SOCKET pair[2]) {
+    return !socketpair(AF_UNIX, SOCK_STREAM, 0, pair) && !fcntl(pair[0], F_SETFL, O_NONBLOCK);
+}
+
+// CUPS sends jobs as the user "lp".
+static BOOL IsDriverConnection(const struct sockaddr_in *peer, const struct sockaddr_in *local) {
+    char line[256];
+    struct passwd *lp = getpwnam("lp");
+    FILE *f = fopen("/proc/net/tcp", "r");
+    BOOL found = FALSE;
+    while (f && lp && fgets(line, sizeof line, f)) {
+        unsigned fromIp, fromPort, toIp, toPort, uid;
+        if (sscanf(line, " %*d: %x:%x %x:%x %*x %*x:%*x %*x:%*x %*x %u", &fromIp, &fromPort, &toIp, &toPort, &uid) == 5)
+            found |= uid == lp->pw_uid && fromIp == peer->sin_addr.s_addr && fromPort == ntohs(peer->sin_port) &&
+                     toIp == local->sin_addr.s_addr && toPort == ntohs(local->sin_port);
+    }
+    if (f) fclose(f);
+    return found;
+}
+
+static BOOL HasUsbDriver(void) {
+    return !access("/usr/sbin/usbip", X_OK) || !access("/usr/bin/usbip", X_OK) || !access("/sbin/usbip", X_OK);
+}
+
+static BOOL AttachUsb(int port, const char *busId) { // the kernel only lets root plug it in
+    char *script = g_strdup_printf("modprobe vhci-hcd && exec usbip --tcp-port %d attach -r 127.0.0.1 -b %s", port, busId);
+    char *argv[] = {"pkexec", "sh", "-c", script, NULL};
+    int status = 1;
+    BOOL ok = g_spawn_sync(NULL, geteuid() ? argv : argv + 1, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, &status, NULL);
+    g_free(script);
+    return ok && !status;
+}
+
+static void OpenLink(const char *url) { g_app_info_launch_default_for_uri(url, NULL, NULL); }

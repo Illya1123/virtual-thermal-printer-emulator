@@ -7,7 +7,7 @@ cd /d "%~dp0"
 where gcc >nul 2>&1 || (echo [!] gcc not found. Install: winget install BrechtSanders.WinLibs.POSIX.UCRT & exit /b 1)
 if not exist build mkdir build
 set CF=-O2 -s -march=x86-64 -mtune=generic -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -Wall -Wextra -Wno-missing-braces -Wno-missing-field-initializers -Isrc
-set LIBS=src/third_party/qrcodegen/qrcodegen.c -lws2_32 -lgdi32 -lnormaliz -lshell32 -lole32 -luuid -static
+set LIBS=src/third_party/qrcodegen/qrcodegen.c -lws2_32 -liphlpapi -lgdi32 -lnormaliz -lshell32 -lole32 -luuid -static
 if /i "%~1"=="test" (
   gcc %CF% -Wno-unused-function -o build/print-test.exe src/tests/print_test.c %LIBS% || exit /b 1
   build\print-test.exe

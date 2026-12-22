@@ -15,6 +15,9 @@ static BOOL LoadProfile(int slot, Profile *profile) {
     ReadSetting(section, L"paper", L"80", port, 12);
     profile->paper = wcstol(port, NULL, 10);
     if (profile->paper != PAPER_58MM && profile->paper != PAPER_LABEL) profile->paper = PAPER_80MM;
+    ReadSetting(section, L"allow", L"", profile->allow, ALLOW_CHARS);
+    ReadSetting(section, L"usb", L"0", port, 12);
+    profile->usb = port[0] == L'1';
     return profile->port > 0 && profile->port < 65536 && profile->name[0];
 }
 
@@ -23,7 +26,8 @@ static BOOL WriteProfile(const Profile *profile) {
     swprintf(port, 12, L"%d", profile->port);
     swprintf(paper, 12, L"%d", profile->paper);
     return WriteSetting(Section(profile->slot, section), L"name", profile->name) &&
-           WriteSetting(section, L"paper", paper) && WriteSetting(section, L"port", port);
+           WriteSetting(section, L"paper", paper) && WriteSetting(section, L"allow", profile->allow) &&
+           WriteSetting(section, L"usb", profile->usb ? L"1" : L"0") && WriteSetting(section, L"port", port);
 }
 
 static BOOL DeleteProfile(int slot) {
@@ -68,6 +72,8 @@ static void SuggestClone(const Profile *source, Profile *clone) {
     Profile other;
     clone->slot = 0;
     clone->paper = source->paper;
+    clone->usb = FALSE;
+    wcscpy(clone->allow, source->allow);
     for (clone->port = source->port + 1;; clone->port++) {
         if (clone->port > 65535) clone->port = 1024;
         if (!FindConflict(clone, FALSE, &other) && !ProbePort(clone->port)) break;
@@ -87,11 +93,14 @@ static BOOL SaveProfile(Profile *profile, const Profile *own, WCHAR *error, int 
     Profile other;
     BOOL ok = FALSE, moved = FALSE;
     int e = 0;
+    char bad[64];
     TrimName(profile->name);
+    TrimName(profile->allow);
     LockSettings();
     BOOL isOwn = own && profile->slot == own->slot;
     if (!profile->name[0]) swprintf(error, errorChars, T(NameMissing));
     else if (profile->port < 1 || profile->port > 65535) swprintf(error, errorChars, T(PortRange));
+    else if (!CheckRules(profile->allow, bad)) swprintf(error, errorChars, T(AllowInvalid), bad);
     else if (FindConflict(profile, TRUE, &other)) {
         if (other.port == profile->port)
             swprintf(error, errorChars, T(PortTaken), other.port, other.name);

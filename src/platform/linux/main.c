@@ -68,6 +68,7 @@ static void SetCaption(GtkWidget *w, const char *s) { // GTK marks the Alt key w
     g_free(caption);
 }
 static void AddChoice(GtkWidget *w, const char *s) { gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(w), s); }
+static void SetHint(GtkWidget *w, const char *s) { gtk_entry_set_placeholder_text(GTK_ENTRY(w), s); }
 static void SetEntry(GtkWidget *w, const char *s) { gtk_entry_set_text(GTK_ENTRY(w), s); }
 
 static void RefreshWindow(void) {
@@ -81,7 +82,8 @@ static BOOL EditProfile(Profile *profile) {
     GtkWidget *nameLabel = gtk_label_new(NULL), *name = gtk_entry_new();
     GtkWidget *portLabel = gtk_label_new(NULL), *port = gtk_entry_new(), *error = gtk_label_new(NULL);
     GtkWidget *paperLabel = gtk_label_new(NULL), *paper = gtk_combo_box_text_new();
-    GtkWidget *items[] = {nameLabel, name, portLabel, port, paperLabel, paper, error};
+    GtkWidget *allowLabel = gtk_label_new(NULL), *allow = gtk_entry_new(), *usb = gtk_check_button_new_with_mnemonic("");
+    GtkWidget *items[] = {nameLabel, name, portLabel, port, paperLabel, paper, allowLabel, allow, usb, error};
     WCHAR number[12];
     BOOL saved = FALSE;
     gtk_window_set_transient_for(GTK_WINDOW(d), GTK_WINDOW(g_window));
@@ -93,6 +95,13 @@ static BOOL EditProfile(Profile *profile) {
     SetText(nameLabel, SetCaption, T(NameLabel));
     SetText(portLabel, SetCaption, T(PortLabel));
     SetText(paperLabel, SetCaption, T(PaperLabel));
+    SetText(allowLabel, SetCaption, T(AllowLabel));
+    SetText(allow, SetEntry, profile->allow);
+    SetText(allow, SetHint, T(AllowHint));
+    gtk_entry_set_max_length(GTK_ENTRY(allow), ALLOW_CHARS - 1);
+    gtk_entry_set_activates_default(GTK_ENTRY(allow), TRUE);
+    SetText(gtk_bin_get_child(GTK_BIN(usb)), SetCaption, T(UsbLabel));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(usb), profile->usb);
     for (int i = 0; i < (int)ARRAYSIZE(g_paperChoices); i++) {
         SetText(paper, AddChoice, PaperName(g_paperChoices[i]));
         if (g_paperChoices[i] == profile->paper) gtk_combo_box_set_active(GTK_COMBO_BOX(paper), i);
@@ -114,7 +123,7 @@ static BOOL EditProfile(Profile *profile) {
         if (GTK_IS_LABEL(items[i])) gtk_label_set_xalign(GTK_LABEL(items[i]), 0);
         gtk_box_pack_start(GTK_BOX(box), items[i], FALSE, FALSE, 0);
     }
-    for (int i = 0; i < 6; i += 2) gtk_label_set_mnemonic_widget(GTK_LABEL(items[i]), items[i + 1]);
+    for (int i = 0; i < 8; i += 2) gtk_label_set_mnemonic_widget(GTK_LABEL(items[i]), items[i + 1]);
     gtk_widget_show_all(d);
     while (!saved && gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK) {
         Profile edited = *profile;
@@ -122,6 +131,8 @@ static BOOL EditProfile(Profile *profile) {
         FromUtf8(gtk_entry_get_text(GTK_ENTRY(name)), edited.name, NAME_CHARS);
         edited.port = atoi(gtk_entry_get_text(GTK_ENTRY(port)));
         edited.paper = g_paperChoices[max(0, gtk_combo_box_get_active(GTK_COMBO_BOX(paper)))];
+        FromUtf8(gtk_entry_get_text(GTK_ENTRY(allow)), edited.allow, ALLOW_CHARS);
+        edited.usb = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(usb));
         if ((saved = SaveProfile(&edited, &g_profile, why, 200))) *profile = edited;
         else SetText(error, SetLabel, why);
     }
@@ -304,6 +315,7 @@ static void OnActivate(GtkApplication *app, gpointer data) {
     atk_object_set_name(gtk_widget_get_accessible(g_menuButton), "Menu");
 
     g_serverError = StartServer(g_profile.port);
+    UseProfileUsb();
     g_onPaper = OnPaper;
     UpdateStatus();
     RefreshWindow();
