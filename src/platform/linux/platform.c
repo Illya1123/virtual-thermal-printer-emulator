@@ -148,3 +148,33 @@ static BOOL WriteSetting(const WCHAR *section, const WCHAR *key, const WCHAR *va
 
 static void LockSettings(void) { flock(g_lockFile, LOCK_EX); }
 static void UnlockSettings(void) { flock(g_lockFile, LOCK_UN); }
+
+static FILE *OpenDataFile(const char *name, int slot, const char *mode) {
+    if (!g_iniPath) return NULL;
+    char *dir = g_path_get_dirname(g_iniPath), *path = g_strdup_printf("%s/%s-%d.bin", dir, name, slot);
+    FILE *f = fopen(path, mode);
+    g_free(path); g_free(dir);
+    return f;
+}
+
+static char *PicturePath(const WCHAR *folder) {
+    const char *pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+    char *utf8 = ToUtf8(folder), *home = g_build_filename(g_get_home_dir(), "Pictures", NULL);
+    char *dir = g_build_filename(pictures ? pictures : home, "Virtual Bill", utf8, NULL);
+    g_mkdir_with_parents(dir, 0755);
+    g_free(home); g_free(utf8);
+    return dir;
+}
+
+static FILE *CreatePicture(const WCHAR *folder, const WCHAR *file) {
+    char *dir = PicturePath(folder), *name = ToUtf8(file), *path = g_build_filename(dir, name, NULL);
+    FILE *f = fopen(path, "wb");
+    g_free(path); g_free(name); g_free(dir);
+    return f;
+}
+
+static void ShowPictures(const WCHAR *folder) {
+    char *dir = PicturePath(folder), *uri = g_filename_to_uri(dir, NULL, NULL);
+    if (uri) g_app_info_launch_default_for_uri(uri, NULL, NULL);
+    g_free(uri); g_free(dir);
+}

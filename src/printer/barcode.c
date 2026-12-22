@@ -100,6 +100,117 @@ static BOOL EncodeCode128(Runs *r, const char *d, int n, int m, char *hri) {
     return TRUE;
 }
 
+// Number system 0 or 1, six digits. The check digit is that of the full UPC-A number.
+static BOOL EncodeUpcE(Runs *r, const char *d, int n, int m, char *hri) {
+    static const char *L[] = {"3211", "2221", "2122", "1411", "1132", "1231", "1114", "1312", "1213", "3112"};
+    static const BYTE par[] = {0x38, 0x34, 0x32, 0x31, 0x2C, 0x26, 0x23, 0x2A, 0x29, 0x25}; // set bit = G code
+    char a[12] = "0", e[7];
+    if (n < 6 || n == 9 || n == 10 || n > 12 || strspn(d, "0123456789") != (size_t)n) return FALSE;
+    if (n >= 11) {
+        memcpy(a, d, 11);
+        if (!memcmp(a + 4, "0000", 4) && a[3] <= '2') sprintf(e, "%.2s%.3s%c", a + 1, a + 8, a[3]);
+        else if (!memcmp(a + 4, "00000", 5)) sprintf(e, "%.3s%.2s3", a + 1, a + 9);
+        else if (!memcmp(a + 5, "00000", 5)) sprintf(e, "%.4s%c4", a + 1, a[10]);
+        else if (!memcmp(a + 6, "0000", 4) && a[10] >= '5') sprintf(e, "%.5s%c", a + 1, a[10]);
+        else return FALSE;
+    } else {
+        if (n > 6) a[0] = *d++;
+        sprintf(e, "%.6s", d);
+        int k = e[5] - '0';
+        if (k <= 2) sprintf(a + 1, "%.2s%c0000%.3s", e, e[5], e + 2);
+        else if (k == 3) sprintf(a + 1, "%.3s00000%.2s", e, e + 3);
+        else if (k == 4) sprintf(a + 1, "%.4s00000%c", e, e[4]);
+        else sprintf(a + 1, "%.5s0000%c", e, e[5]);
+    }
+    if (a[0] > '1') return FALSE;
+    int sum = 0;
+    for (int i = 0; i < 11; i++) sum += (a[i] - '0') * (i & 1 ? 1 : 3);
+    int check = (10 - sum % 10) % 10, g = a[0] == '1' ? ~par[check] : par[check];
+    for (int i = 0; i < 3; i++) AddRun(r, m);
+    for (int i = 0; i < 6; i++)
+        for (int k = 0; k < 4; k++) AddRun(r, (L[e[i] - '0'][g >> (5 - i) & 1 ? 3 - k : k] - '0') * m);
+    for (int i = 0; i < 6; i++) AddRun(r, m);
+    sprintf(hri, "%c%s%d", a[0], e, check);
+    return TRUE;
+}
+
+static BOOL EncodeCodabar(Runs *r, const char *d, int n, int m) {
+    static const char set[] = "0123456789-$:/.+ABCD";
+    static const BYTE pat[] = {0x03, 0x06, 0x09, 0x60, 0x12, 0x42, 0x21, 0x24, 0x30, 0x48,
+                               0x0C, 0x18, 0x45, 0x51, 0x54, 0x15, 0x1A, 0x29, 0x0B, 0x0E};
+    for (int i = 0; i < n; i++) {
+        const char *q = d[i] ? strchr(set, toupper((BYTE)d[i])) : NULL;
+        BOOL end = i == 0 || i == n - 1;
+        if (n < 3 || !q || end != (q - set >= 16)) return FALSE; // A-D only start and stop
+        for (int b = 6; b >= 0; b--) AddRun(r, pat[q - set] >> b & 1 ? (5 * m + 1) / 2 : m);
+        if (i < n - 1) AddRun(r, m);
+    }
+    return n >= 3;
+}
+
+static BOOL EncodeCode93(Runs *r, const char *d, int n, int m) {
+    static const char set[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
+    static const WORD pat[] = {
+        0x114, 0x148, 0x144, 0x142, 0x128, 0x124, 0x122, 0x150, 0x112, 0x10A, 0x1A8, 0x1A4, 0x1A2, 0x194, 0x192, 0x18A,
+        0x168, 0x164, 0x162, 0x134, 0x11A, 0x158, 0x14C, 0x146, 0x12C, 0x116, 0x1B4, 0x1B2, 0x1AC, 0x1A6, 0x196, 0x19A,
+        0x16C, 0x166, 0x136, 0x13A, 0x12E, 0x1D4, 0x1D2, 0x1CA, 0x16E, 0x176, 0x1AE, 0x126, 0x1DA, 0x1D6, 0x132, 0x15E};
+    enum { DOLLAR = 43, PERCENT, SLASH, PLUS, STOP }; // shifts for the rest of ASCII
+    int v[600], c = 0;
+    v[c++] = STOP;
+    for (int i = 0; i < n; i++) {
+        int b = (BYTE)d[i], shift = 0, letter = 0;
+        const char *q = b ? strchr(set, b) : NULL;
+        if (b > 127) return FALSE;
+        if (q) { v[c++] = (int)(q - set); continue; }
+        if (b >= 1 && b <= 26) { shift = DOLLAR; letter = b - 1; }
+        else if (b >= 'a' && b <= 'z') { shift = PLUS; letter = b - 'a'; }
+        else if (b >= '!' && b <= ',') { shift = SLASH; letter = b - '!'; }
+        else if (b == ':') { shift = SLASH; letter = 25; }
+        else {
+            shift = PERCENT;
+            letter = b == 0 ? 20 : b <= 31 ? b - 27 : b <= '?' ? b - ';' + 5 : b == '@' ? 21 : b <= '_' ? b - '[' + 10 : b == '`' ? 22 : b - '{' + 15;
+        }
+        v[c++] = shift;
+        v[c++] = 10 + letter;
+    }
+    for (int most = 20; most >= 15; most -= 5) { // check characters C and K
+        int sum = 0;
+        for (int i = c - 1, w = 1; i > 0; i--, w = w % most + 1) sum += v[i] * w;
+        v[c++] = sum % 47;
+    }
+    v[c++] = STOP;
+    for (int i = 0; i < c; i++)
+        for (int b = 8, w = 0, p = pat[v[i]]; b >= 0; b--) {
+            w += m;
+            if (!b || (p >> b & 1) != (p >> (b - 1) & 1)) { AddRun(r, w); w = 0; }
+        }
+    AddRun(r, m);
+    return TRUE;
+}
+
+// type counts from 0 = UPC-A as in GS k. hri needs 600 bytes.
+static BOOL EncodeBarcode(Runs *r, int type, const char *d, int n, int m, char *hri) {
+    char upc[14] = "0", full[14];
+    strcpy(hri, d);
+    switch (type) {
+    case 0: // UPC-A is EAN-13 with a leading 0
+        if (n != 11 && n != 12) return FALSE;
+        strcat(upc, d);
+        if (!EncodeEan(r, upc, n + 1, m, full)) return FALSE;
+        strcpy(hri, full + 1);
+        return TRUE;
+    case 1: return EncodeUpcE(r, d, n, m, hri);
+    case 2: return n >= 12 && n <= 13 && EncodeEan(r, d, n, m, hri);
+    case 3: return n >= 7 && n <= 8 && EncodeEan(r, d, n, m, hri);
+    case 4: return EncodeCode39(r, d, n, m);
+    case 5: return EncodeItf(r, d, n, m);
+    case 6: return EncodeCodabar(r, d, n, m);
+    case 7: return EncodeCode93(r, d, n, m);
+    case 8: return EncodeCode128(r, d, n, m, hri);
+    }
+    return FALSE;
+}
+
 static void PrintHri(Printer *prn, const char *s) {
     int w = prn->scaleX, h = prn->scaleY;
     prn->scaleX = prn->scaleY = 1;
@@ -119,21 +230,9 @@ static void PrintBarcode(Printer *prn, int m) {
         for (int c; (c = ReadByte(prn));) if (n < 255) d[n++] = c;
     }
     d[n] = 0;
-    strcpy(hri, d);
     FlushPending(prn);
     Runs r = {.n = 0};
-    BOOL ok = FALSE;
-    if (m == 0 && (n == 11 || n == 12)) { // UPC-A is EAN-13 with a leading 0
-        char e[14] = "0", eh[14];
-        strcat(e, d);
-        if ((ok = EncodeEan(&r, e, n + 1, prn->barModule, eh))) strcpy(hri, eh + 1);
-    }
-    else if (m == 2 && n >= 12 && n <= 13) ok = EncodeEan(&r, d, n, prn->barModule, hri);
-    else if (m == 3 && n >= 7 && n <= 8) ok = EncodeEan(&r, d, n, prn->barModule, hri);
-    else if (m == 4) ok = EncodeCode39(&r, d, n, prn->barModule);
-    else if (m == 5) ok = EncodeItf(&r, d, n, prn->barModule);
-    else if (m == 8) ok = EncodeCode128(&r, d, n, prn->barModule, hri);
-    else if (m == 1 || m == 6 || m == 7) { PrintNote(prn, T(L"[Barcode UPC-E/CODABAR/CODE93: not supported]", L"[Mã vạch UPC-E/CODABAR/CODE93: chưa hỗ trợ]")); return; }
+    BOOL ok = EncodeBarcode(&r, m, d, n, prn->barModule, hri);
     if (!ok) { PrintNote(prn, T(L"[Barcode: invalid data]", L"[Mã vạch: dữ liệu không hợp lệ]")); return; }
     int w = 0;
     for (int i = 0; i < r.n; i++) w += r.w[i];
@@ -146,11 +245,34 @@ static void PrintBarcode(Printer *prn, int m) {
     if (prn->hri & 2) PrintHri(prn, hri);
 }
 
+static BOOL EncodeQr(Printer *prn, const BYTE *data, int n, int level) {
+    if (n > (int)sizeof prn->qrTemp) return FALSE;
+    memcpy(prn->qrTemp, data, n);
+    return qrcodegen_encodeBinary(prn->qrTemp, n, prn->qrCode, level, 1, 40, qrcodegen_Mask_AUTO, false);
+}
+
+static void PrintPdf417(Printer *prn) {
+    Pdf417 pdf;
+    int z = prn->pdfModule;
+    FlushPending(prn);
+    if (!prn->pdfLen) return;
+    if (!EncodePdf417(&pdf, prn->pdfData, prn->pdfLen, prn->pdfColumns, prn->pdfRows, prn->pdfLevel, z, z * prn->pdfHeight, prn->areaWidth)) {
+        PrintNote(prn, T(L"[PDF417 does not fit]", L"[PDF417 không vừa khổ giấy]"));
+        return;
+    }
+    int w = Pdf417Width(&pdf, prn->pdfTruncated) * z, dx = AlignOffset(prn, w);
+    for (int y = 0; y < pdf.rows; y++) {
+        BYTE row[80], r[ROW_BYTES] = {0};
+        Pdf417Row(&pdf, y, prn->pdfTruncated, row);
+        for (int x = 0; x < w; x++) if (row[x / z >> 3] & (0x80 >> (x / z & 7))) SetDot(r, dx + x);
+        for (int k = 0; k < z * prn->pdfHeight; k++) FeedRows(prn, r, 1);
+    }
+}
+
 static void PrintQr(Printer *prn) {
     FlushPending(prn);
     if (!prn->qrLen) return;
-    memcpy(prn->qrTemp, prn->qrData, prn->qrLen);
-    if (!qrcodegen_encodeBinary(prn->qrTemp, prn->qrLen, prn->qrCode, prn->qrLevel, 1, 40, qrcodegen_Mask_AUTO, false)) {
+    if (!EncodeQr(prn, prn->qrData, prn->qrLen, prn->qrLevel)) {
         PrintNote(prn, T(L"[QR: data too long]", L"[QR: dữ liệu quá dài]"));
         return;
     }
@@ -175,10 +297,24 @@ static void Code2dCommand(Printer *prn, int len) { // GS ( k
         while (len--) { int c = ReadByte(prn); if (prn->qrLen < (int)sizeof prn->qrData) prn->qrData[prn->qrLen++] = c; }
         return;
     }
-    int a = len ? ReadByte(prn) : 0;
-    if (len) SkipBytes(prn, len - 1);
+    if (cn == 48 && fn == 80 && len >= 1) {
+        ReadByte(prn);
+        len--;
+        prn->pdfLen = 0;
+        while (len--) { int c = ReadByte(prn); if (prn->pdfLen < (int)sizeof prn->pdfData) prn->pdfData[prn->pdfLen++] = c; }
+        return;
+    }
+    int a = len ? ReadByte(prn) : 0, b = len > 1 ? ReadByte(prn) : 0;
+    SkipBytes(prn, max(0, len - 2));
     if (fn == 81 && cn == 49) PrintQr(prn);
-    else if (fn == 81) PrintNote(prn, T(L"[2D code (PDF417...): not supported]", L"[Mã 2D (PDF417...): chưa hỗ trợ]"));
+    else if (fn == 81 && cn == 48) PrintPdf417(prn);
+    else if (fn == 81) PrintNote(prn, T(L"[2D code: not supported]", L"[Mã 2D: chưa hỗ trợ]"));
     else if (cn == 49 && fn == 67) prn->qrModule = min(16, max(1, a));
     else if (cn == 49 && fn == 69) prn->qrLevel = a >= 48 && a <= 51 ? a - 48 : 0;
+    else if (cn == 48 && fn == 65) prn->pdfColumns = min(30, a);
+    else if (cn == 48 && fn == 66) prn->pdfRows = min(90, a);
+    else if (cn == 48 && fn == 67) prn->pdfModule = min(8, max(2, a));
+    else if (cn == 48 && fn == 68) prn->pdfHeight = min(8, max(2, a));
+    else if (cn == 48 && fn == 69) prn->pdfLevel = a == 48 ? min(8, max(0, b - 48)) : 10 * min(40, max(1, b));
+    else if (cn == 48 && fn == 70) prn->pdfTruncated = a & 1;
 }

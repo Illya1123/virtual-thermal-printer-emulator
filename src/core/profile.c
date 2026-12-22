@@ -1,15 +1,6 @@
 // Saved printers. Each one has its own name, port and process.
 #include "printer/printer.h"
 
-#define MAX_PROFILES 32
-#define NAME_CHARS 48
-
-typedef struct {
-    int slot; // ini section, 0 = not saved yet
-    int port;
-    WCHAR name[NAME_CHARS];
-} Profile;
-
 static const WCHAR *Section(int slot, WCHAR out[12]) {
     swprintf(out, 12, L"%d", slot);
     return out;
@@ -27,13 +18,18 @@ static BOOL LoadProfile(int slot, Profile *profile) {
     ReadSetting(Section(slot, section), L"port", L"0", port, 12);
     ReadSetting(section, L"name", L"", profile->name, NAME_CHARS);
     profile->port = wcstol(port, NULL, 10);
+    ReadSetting(section, L"paper", L"80", port, 12);
+    profile->paper = wcstol(port, NULL, 10);
+    if (profile->paper != PAPER_58MM && profile->paper != PAPER_LABEL) profile->paper = PAPER_80MM;
     return profile->port > 0 && profile->port < 65536 && profile->name[0];
 }
 
 static BOOL WriteProfile(const Profile *profile) {
-    WCHAR section[12], port[12];
+    WCHAR section[12], port[12], paper[12];
     swprintf(port, 12, L"%d", profile->port);
-    return WriteSetting(Section(profile->slot, section), L"name", profile->name) && WriteSetting(section, L"port", port);
+    swprintf(paper, 12, L"%d", profile->paper);
+    return WriteSetting(Section(profile->slot, section), L"name", profile->name) &&
+           WriteSetting(section, L"paper", paper) && WriteSetting(section, L"port", port);
 }
 
 static BOOL DeleteProfile(int slot) {
@@ -44,8 +40,14 @@ static BOOL DeleteProfile(int slot) {
     return ok;
 }
 
+static const int g_paperChoices[] = {PAPER_80MM, PAPER_58MM, PAPER_LABEL};
+static const WCHAR *PaperName(int paper) {
+    return paper == PAPER_LABEL ? T(L"Labels (TSPL)", L"Tem nhãn (TSPL)")
+         : paper == PAPER_58MM ? T(L"58mm receipts", L"Bill 58mm") : T(L"80mm receipts", L"Bill 80mm");
+}
+
 static const WCHAR *ProfileDialogTitle(const Profile *profile) {
-    return profile->slot ? T(L"Name and port", L"Đổi tên và cổng") : T(L"Clone printer", L"Nhân bản máy in");
+    return profile->slot ? T(L"Printer settings", L"Cài đặt máy in") : T(L"Clone printer", L"Nhân bản máy in");
 }
 
 static void PortErrorText(int port, int error, WCHAR *out, int chars) {
@@ -71,6 +73,7 @@ static BOOL FindConflict(const Profile *profile, BOOL checkName, Profile *other)
 static void SuggestClone(const Profile *source, Profile *clone) {
     Profile other;
     clone->slot = 0;
+    clone->paper = source->paper;
     for (clone->port = source->port + 1;; clone->port++) {
         if (clone->port > 65535) clone->port = 1024;
         if (!FindConflict(clone, FALSE, &other) && !ProbePort(clone->port)) break;

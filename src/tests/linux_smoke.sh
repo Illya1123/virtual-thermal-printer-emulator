@@ -1,10 +1,10 @@
 #!/bin/sh
 # Runs the real app on a virtual display. Usage: xvfb-run dbus-run-session sh src/tests/linux_smoke.sh
 set -eu
-export XDG_CONFIG_HOME="$PWD/build/smoke"
+export HOME="$PWD/build/smoke" XDG_CONFIG_HOME="$PWD/build/smoke"
 rm -rf "$XDG_CONFIG_HOME"
 mkdir -p "$XDG_CONFIG_HOME/virtual-bill"
-printf '[1]\nname=Front\nport=9100\n[2]\nname=Bếp\nport=9101\n' > "$XDG_CONFIG_HOME/virtual-bill/profiles.ini"
+printf '[app]\nautosave=1\n[1]\nname=Front\nport=9100\n[2]\nname=Bếp\nport=9101\npaper=58\n' > "$XDG_CONFIG_HOME/virtual-bill/profiles.ini"
 
 wait_for() { # port
     for _ in $(seq 50); do ss -ltn | grep -q ":$1 " && return; sleep 0.1; done
@@ -23,6 +23,8 @@ one=$(xdotool search --name '^Front$' | tail -1)
 two=$(xdotool search --name '^Bếp$' | tail -1)
 import -window "$one" build/linux-front.png
 import -window "$two" build/linux-kitchen.png
+[ "$(identify -format %w "$HOME/Pictures/Virtual Bill/Front/"*.png)" = 608 ]
+[ "$(identify -format %w "$HOME/Pictures/Virtual Bill/Bếp/"*.png)" = 416 ]
 
 ./virtual-bill # everything is open already, must hand over and exit
 [ "$(pgrep -cx virtual-bill)" = 2 ]

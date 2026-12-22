@@ -50,8 +50,9 @@ static BOOL GrowBill(Bill *b, int rows) {
 static void FeedRows(Printer *prn, const BYTE *rows, int n) {
     if (n <= 0) return;
     if (!rows) n = min(n, 2000);
+    int bytes = prn->paperDots / 8; // anything further right misses the paper
     BOOL ink = FALSE;
-    for (int i = 0; rows && !ink && i < n * ROW_BYTES; i++) ink = rows[i] != 0;
+    for (int i = 0; rows && !ink && i < n * ROW_BYTES; i++) ink = i % ROW_BYTES < bytes && rows[i];
     EnterCriticalSection(&g_billLock);
     if (prn->bill && (prn->bill->dead || prn->bill->rows + n > MAX_BILL_ROWS)) EndBill(prn);
     if (!prn->bill && !ink) {
@@ -62,6 +63,7 @@ static void FeedRows(Printer *prn, const BYTE *rows, int n) {
             if (!b || !GrowBill(b, prn->blankRows)) { free(b); goto out; }
             b->rows = prn->blankRows;
             b->open = TRUE;
+            b->dots = prn->paperDots;
             b->number = ++g_billCount;
             b->time = time(NULL);
             strcpy(b->ip, prn->ip);
@@ -71,7 +73,7 @@ static void FeedRows(Printer *prn, const BYTE *rows, int n) {
             TrimBills(MAX_BILLS);
         }
         if (GrowBill(prn->bill, n)) {
-            if (rows) memcpy(prn->bill->bits + prn->bill->rows * ROW_BYTES, rows, n * ROW_BYTES);
+            for (int i = 0; rows && i < n; i++) memcpy(prn->bill->bits + (prn->bill->rows + i) * ROW_BYTES, rows + i * ROW_BYTES, bytes);
             prn->bill->rows += n;
         }
         NotifyUi();

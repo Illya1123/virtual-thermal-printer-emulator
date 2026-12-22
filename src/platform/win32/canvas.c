@@ -42,12 +42,12 @@ static void DrawLabel(Canvas *c, const WCHAR *s, int l, int t, int r, int b, COL
     DrawTextW(c->dc, s, -1, &q, f);
 }
 
-static void DrawRows(Canvas *c, const BYTE *bits, int rows, int x, int y, int w, int h) {
+static void DrawRows(Canvas *c, const BYTE *bits, int dots, int rows, int x, int y, int w, int h) {
     struct { BITMAPINFOHEADER h; RGBQUAD c[2]; } bi = {
         {sizeof(BITMAPINFOHEADER), PAPER_DOTS, -rows, 1, 1}, {{255, 255, 255, 0}, {20, 20, 20, 0}}};
     SetStretchBltMode(c->dc, HALFTONE);
     SetBrushOrgEx(c->dc, 0, 0, NULL);
-    StretchDIBits(c->dc, x, y, w, h, 0, 0, PAPER_DOTS, rows, bits, (BITMAPINFO *)&bi, DIB_RGB_COLORS, SRCCOPY);
+    StretchDIBits(c->dc, x, y, w, h, 0, 0, dots, rows, bits, (BITMAPINFO *)&bi, DIB_RGB_COLORS, SRCCOPY);
 }
 
 static void PushClip(Canvas *c, int l, int t, int r, int b) {

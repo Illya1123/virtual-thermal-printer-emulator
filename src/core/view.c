@@ -15,15 +15,16 @@ static int g_dpi = 96, g_scroll, g_serverError; // g_scroll: 0 = at the printer,
 static BOOL g_printing, g_revealTop;
 static int g_viewWidth, g_viewHeight;
 static WCHAR g_status[160];
-static Profile g_profile;
 
 static int Scale(int v) { return MulDiv(v, g_dpi, 96); }
 static int SlotY(void) { return g_viewHeight - Scale(PRINTER - SLOT); }
-static int PaperWidth(void) { return max(1, g_viewWidth - 4 * Scale(PAD)); }
+
+// 80mm fills the window, narrower paper keeps its proportions.
+static int PrintWidth(const Bill *b) { return max(1, MulDiv(g_viewWidth - 4 * Scale(PAD), b->dots, max(DOTS_80MM, b->dots))); }
 
 static int BillHeight(const Bill *b) {
     if (!b->shown) return 0;
-    return Scale(CAPTION + PAD) + MulDiv(b->shown, PaperWidth(), PAPER_DOTS) + Scale(b->lift);
+    return Scale(CAPTION + PAD) + MulDiv(b->shown, PrintWidth(b), b->dots) + Scale(b->lift);
 }
 
 // One sheet at a time, oldest first.
@@ -72,17 +73,18 @@ static void TearEdge(Canvas *c, int l, int r, int y, int dir) {
 }
 
 static void DrawBill(Canvas *c, const Bill *b, int y) {
-    int pad = Scale(PAD), l = pad, r = g_viewWidth - pad, pw = PaperWidth(), ph = MulDiv(b->shown, pw, PAPER_DOTS);
+    int pad = Scale(PAD), pw = PrintWidth(b), ph = MulDiv(b->shown, pw, b->dots);
+    int l = (g_viewWidth - pw) / 2 - pad, r = l + pw + 2 * pad;
     int top = y + Scale(CAPTION), bottom = top + pad + ph + Scale(min(b->lift, PAD));
     const struct tm *t = localtime(&b->time);
     WCHAR s[120];
     swprintf(s, 120, T(L"Bill #%d   %02d:%02d:%02d   from %hs%ls", L"Bill #%d   %02d:%02d:%02d   từ %hs%ls"), b->number,
              t->tm_hour, t->tm_min, t->tm_sec, b->ip,
              b->open || b->shown < b->rows ? T(L"   printing…", L"   đang in…") : L"");
-    DrawLabel(c, s, l, y, r, top, RGB(70, 78, 86), 0);
+    DrawLabel(c, s, pad, y, g_viewWidth - pad, top, RGB(70, 78, 86), 0);
     Shade(c, l + Scale(3), top + Scale(4), r + Scale(3), bottom + Scale(3), 30);
     FillBox(c, l, top, r, bottom, RGB(255, 255, 255));
-    DrawRows(c, b->bits, b->shown, 2 * pad, top + pad, pw, ph);
+    DrawRows(c, b->bits, b->dots, b->shown, l + pad, top + pad, pw, ph);
     TearEdge(c, l, r, top, 1);
     if (b->lift > PAD) TearEdge(c, l, r, bottom, -1);
 }

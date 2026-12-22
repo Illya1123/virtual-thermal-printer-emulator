@@ -1,5 +1,7 @@
 #include "printer/printer.h"
 #include <process.h>
+#include <shellapi.h>
+#include <shlobj.h>
 
 static BOOL StartThread(void (*run)(void *), void *arg) { return _beginthread(run, 0, arg) != (uintptr_t)-1; }
 static unsigned TickCount(void) { return GetTickCount(); }
@@ -103,3 +105,34 @@ static BOOL WriteSetting(const WCHAR *section, const WCHAR *key, const WCHAR *va
 
 static void LockSettings(void) { WaitForSingleObject(g_settingsMutex, INFINITE); }
 static void UnlockSettings(void) { ReleaseMutex(g_settingsMutex); }
+
+static FILE *OpenDataFile(const char *name, int slot, const char *mode) {
+    WCHAR path[MAX_PATH + 40], wideMode[8];
+    if (!g_iniPath[0]) return NULL;
+    int dir = (int)(wcsrchr(g_iniPath, L'\\') - g_iniPath) + 1;
+    swprintf(path, MAX_PATH + 40, L"%.*ls%hs-%d.bin", dir, g_iniPath, name, slot);
+    swprintf(wideMode, 8, L"%hs", mode);
+    return _wfopen(path, wideMode);
+}
+
+static BOOL PicturePath(const WCHAR *folder, WCHAR out[MAX_PATH]) {
+    WCHAR *pictures;
+    if (FAILED(SHGetKnownFolderPath(&FOLDERID_Pictures, 0, NULL, &pictures))) return FALSE;
+    int n = swprintf(out, MAX_PATH, L"%ls\\Virtual Bill\\%ls", pictures, folder);
+    CoTaskMemFree(pictures);
+    if (n < 0) return FALSE;
+    int e = SHCreateDirectoryExW(NULL, out, NULL);
+    return e == ERROR_SUCCESS || e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS;
+}
+
+static FILE *CreatePicture(const WCHAR *folder, const WCHAR *file) {
+    WCHAR dir[MAX_PATH], path[MAX_PATH + 80];
+    if (!PicturePath(folder, dir)) return NULL;
+    swprintf(path, MAX_PATH + 80, L"%ls\\%ls", dir, file);
+    return _wfopen(path, L"wb");
+}
+
+static void ShowPictures(const WCHAR *folder) {
+    WCHAR dir[MAX_PATH];
+    if (PicturePath(folder, dir)) ShellExecuteW(NULL, L"open", dir, NULL, NULL, SW_SHOWNORMAL);
+}

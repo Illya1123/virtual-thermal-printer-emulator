@@ -6,23 +6,19 @@ static SOCKET g_listenSocket = INVALID_SOCKET;
 static void ClientThread(void *arg) {
     Printer *prn = arg;
     prn->glyph = OpenGlyphCell();
+    prn->paperDots = g_profile.paper == PAPER_58MM ? DOTS_58MM : DOTS_80MM;
     ResetPrinter(prn);
-    if (prn->glyph && !setjmp(prn->eof))
-        for (;;) {
-            int c = ReadByte(prn);
-            switch (c) {
-            case 0x1B: EscCommand(prn); break;
-            case 0x1D: GsCommand(prn); break;
-            case 0x1C: FsCommand(prn); break;
-            case 0x10: DleCommand(prn); break;
-            case '\n': FlushLine(prn, prn->lineSpacing); break;
-            case '\t': PrintTab(prn); break;
-            default: if (c >= 32) PrintText(prn, c);
-            }
-        }
+    Label *label = g_profile.paper == PAPER_LABEL ? calloc(1, sizeof *label) : NULL;
+    if (label) ResizeLabel(label, DOTS_80MM, 50 * DOTS_PER_MM);
+    if (prn->glyph && !setjmp(prn->eof)) {
+        if (!label) RunReceiptPrinter(prn);
+        else if (label->bits) RunLabelPrinter(prn, label);
+    }
     CutPaper(prn); // closing the connection ends the bill, cut or not
     closesocket(prn->sock);
     if (prn->glyph) CloseGlyphCell(prn->glyph);
+    if (label) free(label->bits);
+    free(label);
     free(prn->graphic);
     free(prn);
 }
@@ -92,6 +88,7 @@ static int ListenOn(int port) {
 
 int StartServer(int port) {
     InitializeCriticalSection(&g_billLock);
+    LoadLogos();
 #ifdef _WIN32
     WSADATA wd;
     int e = WSAStartup(MAKEWORD(2, 2), &wd);

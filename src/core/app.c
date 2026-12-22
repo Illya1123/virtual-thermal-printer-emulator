@@ -1,7 +1,21 @@
 // Everything the window does that is not tied to one operating system.
 #include "core/modules.h"
 
-enum { CMD_CLONE = 900, CMD_EDIT, CMD_DELETE, CMD_LANGUAGE, CMD_OPEN = 1000 }; // CMD_OPEN + slot
+enum { CMD_CLONE = 900, CMD_EDIT, CMD_DELETE, CMD_LANGUAGE, CMD_SAVE, CMD_AUTOSAVE, CMD_ONTOP, CMD_OPEN = 1000 }; // CMD_OPEN + slot
+
+static BOOL g_autoSave, g_autoSaveFailed, g_onTop;
+
+static void LoadAutoSave(void) {
+    WCHAR s[4];
+    ReadSetting(L"app", L"autosave", L"0", s, 4);
+    g_autoSave = s[0] == L'1';
+}
+
+static void LoadOnTop(void) { // each printer remembers its own
+    WCHAR section[12], s[4];
+    ReadSetting(Section(g_profile.slot, section), L"ontop", L"0", s, 4);
+    g_onTop = s[0] == L'1';
+}
 
 // platform/<os>/main.c
 static BOOL IsProfileOpen(int slot);
@@ -10,6 +24,7 @@ static BOOL EditProfile(Profile *profile);  // name and port dialog, saves on OK
 static BOOL Confirm(const WCHAR *question);
 static void ShowError(const WCHAR *message);
 static void CloseApp(void);
+static void ApplyOnTop(void);               // g_onTop to the window
 static void RefreshWindow(void);            // title, buttons and contents
 
 // Returns TRUE if the status line changed.
@@ -18,6 +33,7 @@ static BOOL UpdateStatus(void) {
     char ip[46] = "127.0.0.1";
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(53)};
     socklen_t len = sizeof a;
+    if (!g_autoSaveFailed) LoadAutoSave();
     LoadLanguage(); // may have been changed in another window
     if (g_serverError) g_serverError = ListenOn(g_profile.port); // the port may be free by now
     // UDP connect sends nothing, it only picks the outgoing adapter
@@ -39,7 +55,17 @@ static void ScrollBy(int delta) {
     ClampScroll();
 }
 
+// Bills that finished since the last call.
+static void AutoSave(void) {
+    if (!g_autoSave || SaveBills()) return;
+    g_autoSaveFailed = TRUE;
+    g_autoSave = FALSE; // one message, not one per bill
+    ShowError(T(L"Could not save the bills. Automatic saving is off until the next start.",
+                L"Không lưu được bill. Tự động lưu tạm tắt tới lần mở sau."));
+}
+
 static void ClearBills(void) {
+    AutoSave();
     EnterCriticalSection(&g_billLock);
     TrimBills(0);
     LeaveCriticalSection(&g_billLock);
@@ -48,6 +74,7 @@ static void ClearBills(void) {
 
 // One animation frame. Returns FALSE when nothing moves any more.
 static BOOL StepPaper(void) {
+    AutoSave();
     g_printing = AnimatePaper();
     if (g_revealTop && !g_printing) AnimateReveal();
     ClampScroll();
@@ -78,6 +105,21 @@ static void RunCommand(int cmd) {
             if (DeleteProfile(g_profile.slot)) { CloseApp(); return; }
             ShowError(T(L"Could not write the settings file.", L"Không ghi được file cấu hình."));
         }
+    } else if (cmd == CMD_SAVE) {
+        WCHAR folder[NAME_CHARS];
+        FolderName(g_profile.name, folder);
+        if (SaveBills()) ShowPictures(folder);
+        else ShowError(T(L"Could not save the bills.", L"Không lưu được bill."));
+    } else if (cmd == CMD_AUTOSAVE) {
+        WriteSetting(L"app", L"autosave", g_autoSave ? L"0" : L"1");
+        g_autoSaveFailed = FALSE;
+        LoadAutoSave();
+        AutoSave();
+    } else if (cmd == CMD_ONTOP) {
+        WCHAR section[12];
+        g_onTop = !g_onTop;
+        WriteSetting(Section(g_profile.slot, section), L"ontop", g_onTop ? L"1" : L"0");
+        ApplyOnTop();
     } else if (cmd == CMD_LANGUAGE) WriteSetting(L"app", L"language", g_vietnamese ? L"en" : L"vi");
     UpdateStatus();
     RefreshWindow();
@@ -94,7 +136,7 @@ static int OpenSavedProfiles(void) {
         if (!own) own = slot; else OpenProfile(slot);
     }
     if (!first) { // first run
-        Profile initial = {1, 9100, L"Virtual Printer"};
+        Profile initial = {1, 9100, PAPER_80MM, L"Virtual Printer"};
         WriteProfile(&initial);
         return 1;
     }

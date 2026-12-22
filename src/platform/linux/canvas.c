@@ -57,18 +57,18 @@ static void DrawLabel(Canvas *c, const WCHAR *s, int l, int t, int r, int b, COL
     g_object_unref(layout);
 }
 
-static void DrawRows(Canvas *c, const BYTE *bits, int rows, int x, int y, int w, int h) {
-    double x0, y0, x1, y1, scaleX = (double)w / PAPER_DOTS, scaleY = (double)h / rows;
+static void DrawRows(Canvas *c, const BYTE *bits, int dots, int rows, int x, int y, int w, int h) {
+    double x0, y0, x1, y1, scaleX = (double)w / dots, scaleY = (double)h / rows;
     if (h < 1) return;
     cairo_clip_extents(c->cr, &x0, &y0, &x1, &y1);
     int first = max(0, (int)((y0 - y) / scaleY) - 2), last = min(rows, (int)((y1 - y) / scaleY) + 3);
     if (first >= last) return;
-    cairo_surface_t *image = cairo_image_surface_create(CAIRO_FORMAT_A8, PAPER_DOTS, last - first);
+    cairo_surface_t *image = cairo_image_surface_create(CAIRO_FORMAT_A8, dots, last - first);
     if (cairo_surface_status(image) == CAIRO_STATUS_SUCCESS) {
         BYTE *gray = cairo_image_surface_get_data(image);
         int stride = cairo_image_surface_get_stride(image);
         for (int row = first; row < last; row++)
-            for (int dot = 0; dot < PAPER_DOTS; dot++)
+            for (int dot = 0; dot < dots; dot++)
                 if (bits[row * ROW_BYTES + (dot >> 3)] & (0x80 >> (dot & 7))) gray[(row - first) * stride + dot] = 255;
         cairo_surface_mark_dirty(image);
         cairo_save(c->cr);

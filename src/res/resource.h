@@ -4,3 +4,5 @@
 #define IDC_ERROR 103
 #define IDC_NAME_LABEL 104
 #define IDC_PORT_LABEL 105
+#define IDC_PAPER 106
+#define IDC_PAPER_LABEL 107

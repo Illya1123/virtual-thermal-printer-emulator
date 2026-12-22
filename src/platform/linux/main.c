@@ -52,6 +52,7 @@ static BOOL Confirm(const WCHAR *question) {
 }
 static void ShowError(const WCHAR *message) { RunMessage(GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, message); }
 static void CloseApp(void) { gtk_widget_destroy(g_window); }
+static void ApplyOnTop(void) { gtk_window_set_keep_above(GTK_WINDOW(g_window), g_onTop); } // Wayland ignores it
 
 static void SetText(GtkWidget *w, void (*set)(GtkWidget *, const char *), const WCHAR *text) {
     char *utf8 = ToUtf8(text);
@@ -61,6 +62,7 @@ static void SetText(GtkWidget *w, void (*set)(GtkWidget *, const char *), const 
 static void SetTitle(GtkWidget *w, const char *s) { gtk_window_set_title(GTK_WINDOW(w), s); }
 static void SetButton(GtkWidget *w, const char *s) { gtk_button_set_label(GTK_BUTTON(w), s); }
 static void SetLabel(GtkWidget *w, const char *s) { gtk_label_set_text(GTK_LABEL(w), s); }
+static void AddChoice(GtkWidget *w, const char *s) { gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(w), s); }
 static void SetEntry(GtkWidget *w, const char *s) { gtk_entry_set_text(GTK_ENTRY(w), s); }
 
 static void RefreshWindow(void) {
@@ -73,7 +75,8 @@ static BOOL EditProfile(Profile *profile) {
     GtkWidget *d = gtk_dialog_new(), *box = gtk_dialog_get_content_area(GTK_DIALOG(d));
     GtkWidget *nameLabel = gtk_label_new(NULL), *name = gtk_entry_new();
     GtkWidget *portLabel = gtk_label_new(NULL), *port = gtk_entry_new(), *error = gtk_label_new(NULL);
-    GtkWidget *items[] = {nameLabel, name, portLabel, port, error};
+    GtkWidget *paperLabel = gtk_label_new(NULL), *paper = gtk_combo_box_text_new();
+    GtkWidget *items[] = {nameLabel, name, portLabel, port, paperLabel, paper, error};
     WCHAR number[12];
     BOOL saved = FALSE;
     gtk_window_set_transient_for(GTK_WINDOW(d), GTK_WINDOW(g_window));
@@ -84,6 +87,11 @@ static BOOL EditProfile(Profile *profile) {
     gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_OK);
     SetText(nameLabel, SetLabel, T(L"Printer name", L"Tên máy in"));
     SetText(portLabel, SetLabel, T(L"Port (each printer needs its own)", L"Cổng (mỗi máy in một cổng riêng)"));
+    SetText(paperLabel, SetLabel, T(L"Paper", L"Giấy"));
+    for (int i = 0; i < (int)ARRAYSIZE(g_paperChoices); i++) {
+        SetText(paper, AddChoice, PaperName(g_paperChoices[i]));
+        if (g_paperChoices[i] == profile->paper) gtk_combo_box_set_active(GTK_COMBO_BOX(paper), i);
+    }
     swprintf(number, 12, L"%d", profile->port);
     SetText(name, SetEntry, profile->name);
     SetText(port, SetEntry, number);
@@ -97,7 +105,7 @@ static BOOL EditProfile(Profile *profile) {
     gtk_style_context_add_class(gtk_widget_get_style_context(error), "error");
     gtk_container_set_border_width(GTK_CONTAINER(box), 12);
     gtk_box_set_spacing(GTK_BOX(box), 6);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < (int)ARRAYSIZE(items); i++) {
         if (GTK_IS_LABEL(items[i])) gtk_label_set_xalign(GTK_LABEL(items[i]), 0);
         gtk_box_pack_start(GTK_BOX(box), items[i], FALSE, FALSE, 0);
     }
@@ -107,6 +115,7 @@ static BOOL EditProfile(Profile *profile) {
         WCHAR why[200];
         FromUtf8(gtk_entry_get_text(GTK_ENTRY(name)), edited.name, NAME_CHARS);
         edited.port = atoi(gtk_entry_get_text(GTK_ENTRY(port)));
+        edited.paper = g_paperChoices[max(0, gtk_combo_box_get_active(GTK_COMBO_BOX(paper)))];
         if ((saved = SaveProfile(&edited, &g_profile, why, 200))) *profile = edited;
         else SetText(error, SetLabel, why);
     }
@@ -144,9 +153,14 @@ static void ShowMenu(void) {
     }
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     AddMenuItem(menu, T(L"Clone this printer…", L"Nhân bản máy in này…"), CMD_CLONE);
-    AddMenuItem(menu, T(L"Name and port…", L"Đổi tên và cổng…"), CMD_EDIT);
+    AddMenuItem(menu, T(L"Printer settings…", L"Cài đặt máy in…"), CMD_EDIT);
     gtk_widget_set_sensitive(AddMenuItem(menu, T(L"Delete this printer…", L"Xóa máy in này…"), CMD_DELETE), count > 1);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    AddMenuItem(menu, T(L"Save bills as images", L"Lưu bill thành ảnh"), CMD_SAVE);
+    AddMenuItem(menu, g_autoSave ? T(L"✓ Save every bill automatically", L"✓ Tự động lưu mọi bill")
+                                 : T(L"Save every bill automatically", L"Tự động lưu mọi bill"), CMD_AUTOSAVE);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    AddMenuItem(menu, g_onTop ? T(L"✓ Always on top", L"✓ Ghim trên màn hình") : T(L"Always on top", L"Ghim trên màn hình"), CMD_ONTOP);
     AddMenuItem(menu, T(L"Tiếng Việt", L"English"), CMD_LANGUAGE);
     gtk_widget_show_all(menu);
     gtk_menu_popup_at_widget(GTK_MENU(menu), g_menuButton, GDK_GRAVITY_SOUTH_EAST, GDK_GRAVITY_NORTH_EAST, NULL);
@@ -265,6 +279,8 @@ static void OnActivate(GtkApplication *app, gpointer data) {
     UpdateStatus();
     RefreshWindow();
     g_timeout_add_seconds(5, OnStatusTimer, NULL);
+    LoadOnTop();
+    ApplyOnTop();
     gtk_widget_show_all(g_window);
 }
 
@@ -282,6 +298,7 @@ int main(int argc, char **argv) {
     g_app = gtk_application_new(id, 0);
     g_signal_connect(g_app, "activate", G_CALLBACK(OnActivate), NULL);
     int status = g_application_run(G_APPLICATION(g_app), 1, argv);
+    if (g_autoSave) SaveBills();
     g_object_unref(g_app);
     return status;
 }

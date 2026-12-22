@@ -1,5 +1,6 @@
 // What the shared code needs from the operating system.
 #pragma once
+#include <stdio.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -58,5 +59,8 @@ static void CloseGlyphCell(GlyphCell *cell);
 static BOOL OpenSettings(const char *path); // NULL = the user's settings file
 static void ReadSetting(const WCHAR *section, const WCHAR *key, const WCHAR *fallback, WCHAR *out, int chars);
 static BOOL WriteSetting(const WCHAR *section, const WCHAR *key, const WCHAR *value); // key NULL deletes the section
+static FILE *OpenDataFile(const char *name, int slot, const char *mode); // next to the settings
+static FILE *CreatePicture(const WCHAR *folder, const WCHAR *file);     // in <Pictures>/Virtual Bill/<folder>
+static void ShowPictures(const WCHAR *folder);
 static void LockSettings(void); // across processes
 static void UnlockSettings(void);
