@@ -152,19 +152,25 @@ static BOOL EditProfile(Profile *profile) {
 
 static void OnMenuItem(GtkWidget *item, gpointer cmd) { (void)item; RunCommand(GPOINTER_TO_INT(cmd)); }
 
-static GtkWidget *AddMenuItem(GtkWidget *menu, const WCHAR *text, int cmd) {
-    char *utf8 = ToUtf8(text);
-    GtkWidget *item = gtk_menu_item_new_with_label(utf8);
-    g_free(utf8);
-    if (cmd) g_signal_connect(item, "activate", G_CALLBACK(OnMenuItem), GINT_TO_POINTER(cmd));
+static GtkWidget *AppendItem(GtkWidget *menu, GtkWidget *item, int cmd) {
+    g_signal_connect(item, "activate", G_CALLBACK(OnMenuItem), GINT_TO_POINTER(cmd));
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
     return item;
 }
 
+static GtkWidget *AddMenuItem(GtkWidget *menu, const WCHAR *text, int cmd) {
+    char *utf8 = ToUtf8(text);
+    GtkWidget *item = gtk_menu_item_new_with_label(utf8);
+    g_free(utf8);
+    return AppendItem(menu, item, cmd);
+}
+
 static void AddCheckItem(GtkWidget *menu, const WCHAR *text, BOOL on, int cmd) {
-    WCHAR s[80];
-    swprintf(s, 80, L"%ls %ls", on ? L"✓" : L"   ", text);
-    AddMenuItem(menu, s, cmd);
+    char *utf8 = ToUtf8(text);
+    GtkWidget *item = gtk_check_menu_item_new_with_label(utf8);
+    g_free(utf8);
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), on); // emits "activate", so before connecting it
+    AppendItem(menu, item, cmd);
 }
 
 static void ShowMenu(void) {
@@ -180,9 +186,8 @@ static void ShowMenu(void) {
         WCHAR s[NAME_CHARS + 60], port[24];
         BOOL open = IsProfileOpen(slot);
         swprintf(port, 24, T(PortNumber), p.port);
-        swprintf(s, ARRAYSIZE(s), L"%ls %ls   %ls%ls", open ? L"✓" : L"   ", p.name, port,
-                 open ? L"" : T(Closed));
-        AddMenuItem(menu, s, CMD_OPEN + slot);
+        swprintf(s, ARRAYSIZE(s), L"%ls   %ls%ls", p.name, port, open ? L"" : T(Closed));
+        AddCheckItem(menu, s, open, CMD_OPEN + slot);
         count++;
     }
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
@@ -302,14 +307,17 @@ static void OnActivate(GtkApplication *app, gpointer data) {
     g_signal_connect(g_window, "destroy", G_CALLBACK(gtk_widget_destroyed), &g_window);
     g_signal_connect(g_window, "key-press-event", G_CALLBACK(OnKey), NULL);
     g_signal_connect(g_window, "window-state-event", G_CALLBACK(OnWindowState), NULL);
-    GdkRectangle work = {0, 0, 0, 900};
     GdkDisplay *display = gdk_display_get_default();
-    GdkMonitor *monitor = gdk_display_get_primary_monitor(display);
-    if (!monitor) monitor = gdk_display_get_monitor(display, 0);
-    if (monitor) gdk_monitor_get_workarea(monitor, &work);
-    int height = max(640, min(860, work.height - 40)); // 40 for the title bar
-    GdkGeometry shape = {.min_width = 320, .min_height = 640, .min_aspect = 0.5, .max_aspect = 0.5}; // like a phone
-    gtk_window_set_geometry_hints(GTK_WINDOW(g_window), NULL, &shape, GDK_HINT_MIN_SIZE | GDK_HINT_ASPECT);
+    int most = 640; // height that fits the tallest monitor
+    for (int i = 0; i < gdk_display_get_n_monitors(display); i++) {
+        GdkRectangle work;
+        gdk_monitor_get_workarea(gdk_display_get_monitor(display, i), &work);
+        most = max(most, work.height - 40); // 40 for the title bar
+    }
+    int height = min(860, most);
+    GdkGeometry shape = {.min_width = 320, .min_height = 640, .max_width = most / 2, .max_height = most,
+                         .min_aspect = 0.5, .max_aspect = 0.5}; // like a phone
+    gtk_window_set_geometry_hints(GTK_WINDOW(g_window), NULL, &shape, GDK_HINT_MIN_SIZE | GDK_HINT_MAX_SIZE | GDK_HINT_ASPECT);
     gtk_window_set_default_size(GTK_WINDOW(g_window), height / 2, height);
     GtkWidget *overlay = gtk_overlay_new();
     g_area = gtk_drawing_area_new();
