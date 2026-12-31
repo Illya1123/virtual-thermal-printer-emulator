@@ -41,7 +41,15 @@ New-NetFirewallRule -DisplayName "Virtual Bill" -Direction Inbound -Protocol TCP
 
 ### Linux
 
-Download `virtual-bill-<version>-linux-x86_64.tar.gz` from the [latest release](https://github.com/Illya1123/virtual-thermal-printer-emulator/releases/latest). It needs GTK 3 and glibc 2.36 or newer (Debian 12, Ubuntu 22.10).
+Download the package for your system from the [latest release](https://github.com/Illya1123/virtual-thermal-printer-emulator/releases/latest).
+
+**Debian 12, Ubuntu 22.10 or newer:** install the `.deb`, then start *Virtual Bill Printer* from the application menu.
+
+```sh
+sudo apt install ./virtual-bill_*_amd64.deb
+```
+
+**Other distributions** with GTK 3 and glibc 2.36 or newer: unpack the `.tar.gz`.
 
 ```sh
 tar xf virtual-bill-*-linux-x86_64.tar.gz
@@ -139,7 +147,7 @@ Windows needs MinGW-w64 gcc (`winget install BrechtSanders.WinLibs.POSIX.UCRT`),
 |---|---|---|
 | `build.bat` | `make` | builds the app |
 | `build.bat test` | `make test` | builds and runs the tests |
-| `build.bat setup` | `make dist` | builds the release file in `dist/` |
+| `build.bat setup` | `make dist deb` | builds the release files in `dist/` |
 | `build\print-test.exe job.prn outdir 80` | `build/print-test job.prn outdir 80` | renders a captured print job to `.png`; paper `80`, `58` or `1` for labels |
 
 The code is a single translation unit; includes are relative to `src/`.
@@ -156,7 +164,7 @@ The code is a single translation unit; includes are relative to `src/`.
 | `third_party/qrcodegen/` | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, MIT |
 | `third_party/pdf417/` | symbol table of [pdf417-py](https://github.com/ihabunek/pdf417-py), MIT |
 
-To publish a release, tag a commit on `main`. GitHub Actions takes the version from the tag, tests, builds and creates the release with both files:
+To publish a release, tag a commit on `main`. GitHub Actions takes the version from the tag, tests, builds and creates the release with the files for Windows and Linux:
 
 ```sh
 git push origin main
